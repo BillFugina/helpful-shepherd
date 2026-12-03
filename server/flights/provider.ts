@@ -1,4 +1,5 @@
 import { THEATRE_AIRPORT } from '../../shared/time.js'
+import { demoFeaturesOn } from '../mode.js'
 import type { FlightDirection, LiveStatus } from '../../shared/travel.js'
 
 /** What a feed needs to know about a booked flight. */
@@ -30,7 +31,7 @@ export interface LiveState {
  * touching them. `null` means the feed has nothing on the flight.
  */
 export interface FlightStatusProvider {
-  readonly name: 'simulated' | 'aerodatabox'
+  readonly name: 'simulated' | 'aerodatabox' | 'none'
   /** True when the feed follows the demo clock instead of the real one. */
   readonly usesDemoClock: boolean
   /** How long to wait before asking about the same flight again. */
@@ -154,15 +155,28 @@ export const pushProvider: FlightStatusProvider = {
   status: () => Promise.resolve(null),
 }
 
+/**
+ * A production deployment without AeroDataBox: no live status at all. Real
+ * people's flights are never given made-up delays or gates.
+ */
+export const noFeedProvider: FlightStatusProvider = {
+  name: 'none',
+  usesDemoClock: false,
+  minIntervalMs: Number.POSITIVE_INFINITY,
+  status: () => Promise.resolve(null),
+}
+
 /** True when booked flights are tracked by AeroDataBox pushes (FLIGHT_FEED=aerodatabox with a key). */
 export function pushFeedOn(e: NodeJS.ProcessEnv = process.env): boolean {
   return e.FLIGHT_FEED === 'aerodatabox' && !!e.AERODATABOX_API_KEY
 }
 
 /**
- * The feed this deployment uses: the simulated one for the demo, or
- * AeroDataBox pushes when FLIGHT_FEED=aerodatabox and a key is set.
+ * The feed this deployment uses: AeroDataBox pushes when
+ * FLIGHT_FEED=aerodatabox and a key is set; otherwise the simulated one on the
+ * demo, and no feed at all in production.
  */
-export function flightProvider(): FlightStatusProvider {
-  return pushFeedOn() ? pushProvider : simulatedProvider
+export function flightProvider(e: NodeJS.ProcessEnv = process.env): FlightStatusProvider {
+  if (pushFeedOn(e)) return pushProvider
+  return demoFeaturesOn(e) ? simulatedProvider : noFeedProvider
 }

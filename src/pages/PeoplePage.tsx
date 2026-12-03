@@ -5,6 +5,7 @@ import { isMasked, type MaskedValue } from '../../shared/access'
 import type { RevealablePersonField } from '../../shared/schemas'
 import { errorText } from '../lib/errors'
 import { useTRPC } from '../lib/trpc'
+import { useAppMode } from '../lib/useAppMode'
 
 const COLUMNS: { key: string; label: string }[] = [
   { key: 'legalName', label: 'Legal name' },
@@ -26,6 +27,7 @@ const COLUMNS: { key: string; label: string }[] = [
 export function PeoplePage() {
   const trpc = useTRPC()
   const people = useQuery(trpc.people.list.queryOptions())
+  const mode = useAppMode()
 
   if (people.isPending) return <p className="muted">Loading…</p>
   if (people.error) return <p className="error">{errorText(people.error)}</p>
@@ -37,7 +39,8 @@ export function PeoplePage() {
     <section>
       <h1>People</h1>
       <p className="muted">
-        {rows.length} made-up people. Columns your role can't see aren't sent to your browser at all.
+        {rows.length} {mode === 'demo' ? 'made-up ' : ''}
+        {rows.length === 1 ? 'person' : 'people'}. Columns your role can't see aren't sent to your browser at all.
       </p>
       <div className="table-wrap">
         <table>

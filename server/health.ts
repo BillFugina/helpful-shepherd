@@ -1,11 +1,14 @@
 import { sql } from 'drizzle-orm'
 import { parseKey } from './crypto/fields.js'
 import { db } from './db/client.js'
+import { appMode, type AppMode } from './mode.js'
 
 export type DatabaseCheck = 'ok' | 'missing' | 'unreachable' | 'not-migrated'
 
 export interface Health {
   ok: boolean
+  /** demo or production. The client hides every demo feature in production. */
+  mode: AppMode
   checks: { authSecret: boolean; fieldKey: boolean; database: DatabaseCheck }
 }
 
@@ -42,5 +45,9 @@ export async function checkHealth(): Promise<Health> {
       console.error('[health] database check failed:', error)
     }
   }
-  return { ok: authSecret && fieldKey && database === 'ok', checks: { authSecret, fieldKey, database } }
+  return {
+    ok: authSecret && fieldKey && database === 'ok',
+    mode: appMode(),
+    checks: { authSecret, fieldKey, database },
+  }
 }

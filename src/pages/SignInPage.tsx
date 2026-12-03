@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { z } from 'zod'
 import { TryDemoButton } from '../components/TryDemoButton'
+import { useAppMode } from '../lib/useAppMode'
 import { authClient } from '../lib/auth-client'
 
 const credentials = z.object({
@@ -30,6 +31,7 @@ export function SignInPage() {
   const queryClient = useQueryClient()
   const [params] = useSearchParams()
   const connecting = Boolean(params.get('client_id') && params.get('sig'))
+  const mode = useAppMode()
 
   async function finish(data?: unknown) {
     // The auth client is already sending them on to the Connect page.
@@ -105,10 +107,9 @@ export function SignInPage() {
         {error ? <span className="error">{error}</span> : null}
       </form>
       <p className="muted">
-        Staff accounts only. The Company Manager creates them. New login, or forgot your password?{' '}
-        <Link to="/set-password">Set your password</Link>.
+        Staff accounts only. New login, or forgot your password? <Link to="/set-password">Set your password</Link>.
       </p>
-      {connecting ? null : (
+      {connecting || mode !== 'demo' ? null : (
         <div className="card">
           <p>Just looking? Open the whole app as a read-only guest, with made-up data and no sign-up.</p>
           <TryDemoButton />

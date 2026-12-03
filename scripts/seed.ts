@@ -1,7 +1,9 @@
 /**
  * Seeds a demo database: the default grants, two demo staff logins and a
  * clearly fake roster (people, agents, a season, productions, engagements).
- * Safe to run again; it replaces only demo rows.
+ * Safe to run again; it replaces only demo rows. Refuses a production
+ * database (APP_MODE=production, stamped by npm run staff:add, or holding any
+ * real records).
  *
  *   npm run db:seed
  *
@@ -11,14 +13,30 @@
  */
 import { randomBytes } from 'node:crypto'
 import { createDb } from '../server/db/client.js'
+import { holdsRealData } from '../server/demo/guest.js'
+import { appMode } from '../server/mode.js'
 import { ensureDefaultGrants, reseedDemo, upsertStaff } from '../server/seed.js'
+import { isMarkedProduction } from '../server/staff/add-staff.js'
 
 const url = process.env.DATABASE_URL
 if (!url) {
   console.error('[seed] DATABASE_URL is required.')
   process.exit(1)
 }
+// Demo data and demo logins never go into a production database.
+if (appMode() === 'production') {
+  console.error('[seed] APP_MODE is production. The demo seed only runs against the demo database.')
+  process.exit(1)
+}
 const db = createDb(url)
+if (await isMarkedProduction(db)) {
+  console.error('[seed] This is a production database (set up with npm run staff:add). Refusing to add demo data.')
+  process.exit(1)
+}
+if (await holdsRealData(db)) {
+  console.error('[seed] This database holds records that are not demo data. Refusing to add demo data.')
+  process.exit(1)
+}
 
 const generated = !process.env.SEED_DEMO_PASSWORD
 const password = process.env.SEED_DEMO_PASSWORD ?? randomBytes(12).toString('base64url')

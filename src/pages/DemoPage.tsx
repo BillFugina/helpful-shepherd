@@ -3,30 +3,46 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router'
 import { TryDemoButton } from '../components/TryDemoButton'
 import { startGuestDemo } from '../lib/demo'
+import { useAppMode } from '../lib/useAppMode'
 import { useMe } from '../lib/useMe'
 
 /**
  * /demo: a link straight into the guest demo, for a portfolio page. Starts a
  * guest session and lands on the tour. Someone already signed in as staff is
- * asked first, so the link never quietly swaps out a real session.
+ * asked first, so the link never quietly swaps out a real session. A
+ * production copy has no demo: the page just says so.
  */
 export function DemoPage() {
   const me = useMe()
+  const mode = useAppMode()
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const started = useRef(false)
   const signedOut = !me.isPending && !me.data
 
   useEffect(() => {
-    if (!signedOut || started.current) return
+    if (mode !== 'demo' || !signedOut || started.current) return
     started.current = true
     void startGuestDemo().then(async (problem) => {
       if (problem) setError(problem)
       else await queryClient.invalidateQueries()
     })
-  }, [signedOut, queryClient])
+  }, [mode, signedOut, queryClient])
 
-  if (me.isPending) return <p className="muted">Loading…</p>
+  if (mode === 'production') {
+    return (
+      <section>
+        <h1>No demo here</h1>
+        <div className="card">
+          <p>
+            This is the theater's own copy of the app, so there's no guest demo. Staff:{' '}
+            <Link to="/sign-in">sign in</Link>.
+          </p>
+        </div>
+      </section>
+    )
+  }
+  if (me.isPending || !mode) return <p className="muted">Loading…</p>
   if (me.data?.guest) return <Navigate to="/" replace />
   if (me.data) {
     return (

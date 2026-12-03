@@ -20,6 +20,7 @@ import {
 } from '../lib/travel'
 import { useTRPC } from '../lib/trpc'
 import type { Outputs } from '../lib/types'
+import { useAppMode } from '../lib/useAppMode'
 import { useMe } from '../lib/useMe'
 
 type Board = Outputs['arrivals']['board']
@@ -34,6 +35,7 @@ type Alert = Board['alerts'][number]
 export function ArrivalsPage() {
   const trpc = useTRPC()
   const me = useMe()
+  const mode = useAppMode()
   const [params, setParams] = useSearchParams()
   const date = params.get('date') ?? undefined
   // A guest has a demo clock of their own, kept in this tab. Null until it's
@@ -148,9 +150,11 @@ export function ArrivalsPage() {
       <p className="muted small">
         {b.clock.provider === 'aerodatabox'
           ? 'Flight data: AeroDataBox. Updates arrive as they happen; this page refreshes every minute while it’s open.'
-          : 'Flight status comes from a simulated feed for the demo, and refreshes every minute while this page is open.'}
+          : b.clock.provider === 'none'
+            ? 'Live flight status is off, so flights show their booked times.'
+            : 'Flight status comes from a simulated feed for the demo, and refreshes every minute while this page is open.'}
       </p>
-      {!guest && me.data?.role === ADMIN_ROLE ? <LiveTest /> : null}
+      {!guest && me.data?.role === ADMIN_ROLE ? mode === 'demo' ? <LiveTest /> : <CreditsCard /> : null}
     </section>
   )
 }
@@ -488,6 +492,19 @@ function LiveTest() {
         </div>
       ))}
       <p className="muted small">Flight data: AeroDataBox.</p>
+    </div>
+  )
+}
+
+/** Production has no live test, so the credits readout and top-up stand alone. */
+function CreditsCard() {
+  const trpc = useTRPC()
+  const credits = useQuery(trpc.arrivals.alertCredits.queryOptions())
+  if (!credits.data?.available) return null
+  return (
+    <div className="card live-test">
+      <h2>Flight alert credits</h2>
+      <AlertCredits />
     </div>
   )
 }

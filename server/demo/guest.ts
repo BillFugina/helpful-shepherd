@@ -21,6 +21,7 @@ import {
   user,
 } from '../db/schema.js'
 import { env } from '../env.js'
+import { demoFeaturesOn } from '../mode.js'
 import { DEMO_ORGANIZATION } from './organization.js'
 
 /** The sign-in path, under /api/auth. */
@@ -79,7 +80,8 @@ const demoValues = sql.join(
 /**
  * Why the guest demo is closed right now, or null when it's open.
  *
- * - off: an operator set DEMO_GUEST=off.
+ * - off: this is a production deployment (APP_MODE=production), or an
+ *   operator set DEMO_GUEST=off.
  * - real_data: the database holds a record that isn't fake demo data. Guests
  *   read with the same queries staff use, so the demo only runs on a database
  *   of demo records. Any record without the is_demo flag closes it, and so
@@ -93,7 +95,15 @@ const demoValues = sql.join(
  * guest session.
  */
 export async function guestDemoClosed(db: Db): Promise<'off' | 'real_data' | null> {
-  if (env().DEMO_GUEST === 'off') return 'off'
+  if (!demoFeaturesOn() || env().DEMO_GUEST === 'off') return 'off'
+  return (await holdsRealData(db)) ? 'real_data' : null
+}
+
+/**
+ * True when the database holds anything that isn't fake demo data (see
+ * guestDemoClosed). The demo seed refuses such a database too.
+ */
+export async function holdsRealData(db: Db): Promise<boolean> {
   const result = (await db.execute(sql`select (
     exists (select 1 from ${person} where ${person.isDemo} = false)
     or exists (select 1 from ${season} where ${season.isDemo} = false)
@@ -108,7 +118,7 @@ export async function guestDemoClosed(db: Db): Promise<'off' | 'real_data' | nul
     or exists (select 1 from ${documentFile})
     or exists (select 1 from ${organization} where row(${organizationColumns}) is distinct from row(${demoValues}))
   ) as real`)) as unknown as { rows: { real: boolean }[] }
-  return result.rows[0]?.real ? 'real_data' : null
+  return Boolean(result.rows[0]?.real)
 }
 
 /** Creates the shared guest account if it isn't there yet. No password, no role row, two-factor off. */
