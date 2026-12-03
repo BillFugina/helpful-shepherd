@@ -1067,7 +1067,7 @@ export const documentSettings = pgTable(
   {
     id: integer('id').primaryKey().default(1),
     linkDays: integer('link_days').notNull().default(14),
-    retentionYears: integer('retention_years').notNull().default(3),
+    retentionYears: integer('retention_years').notNull().default(4),
     // False until Finance confirms how long forms may be held.
     retentionConfirmed: boolean('retention_confirmed').notNull().default(false),
     lastPurgeAt: timestamp('last_purge_at', { withTimezone: true }),

@@ -229,9 +229,12 @@ export const DEFAULT_SETTINGS = {
   linkDays: 14,
   /**
    * Years after a production closes before the backstop deletes any form
-   * still held. Ash's guess was 2 to 5 years; Finance hasn't confirmed.
+   * still held. Four years is the usual figure: the IRS keeps employers to at
+   * least four years for employment tax records, which also covers the
+   * shorter federal payroll and I-9 rules. A setting on the Documents page;
+   * Finance still has to confirm it.
    */
-  retentionYears: 3,
+  retentionYears: 4,
 } as const
 
 // ---------------------------------------------------------------------------

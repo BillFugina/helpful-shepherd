@@ -136,7 +136,7 @@ throttled to once a minute per flight. Nothing polls in the background.
   sees on their link. A signed deal moves to Paperwork complete when every
   form is accepted or not needed.
 - **Retention backstop.** Any file still held a set number of years after its
-  production closes is deleted. It starts at 3 years and is marked as waiting
+  production closes is deleted. It starts at 4 years (the IRS minimum for employment tax records), can be changed on the Documents settings page, and is marked as waiting
   for Finance to confirm. It runs when staff open a production's documents, at
   most once an hour, so it needs no scheduler.
 - **Claude connector:** `missing_documents` reads one production's statuses.
