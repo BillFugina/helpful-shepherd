@@ -5,7 +5,11 @@ const schema = z.object({
   BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),
   // 32 random bytes, base64url. Encrypts DOB and travel IDs before they reach the database.
   FIELD_ENCRYPTION_KEY: z.string().optional(),
-  // The public "Try the demo" guest sign-in. On unless set to off.
+  // demo (default): the public portfolio demo. production: the theater's own
+  // copy, with every demo feature off (server/mode.ts).
+  APP_MODE: z.enum(['demo', 'production']).optional(),
+  // The public "Try the demo" guest sign-in. On unless set to off. Always off
+  // when APP_MODE=production.
   DEMO_GUEST: z.enum(['on', 'off']).optional(),
   // Outgoing email (reminders). With no key, nothing is sent: the app shows
   // the email for the Company Manager to copy instead.
@@ -30,8 +34,10 @@ const schema = z.object({
   AERODATABOX_TOP_UP_BELOW: z.string().optional(),
   AERODATABOX_TOP_UP_AMOUNT: z.string().optional(),
   AERODATABOX_TOP_UP_MONTHLY_MAX: z.string().optional(),
-  // simulated (default): the demo feed. aerodatabox: booked flights are watched
+  // simulated (default on the demo): the demo feed. aerodatabox: booked flights are watched
   // by AeroDataBox from 3 hours before take-off until they land.
+  // In production the simulated feed never runs: without AeroDataBox,
+  // flights just have no live status.
   FLIGHT_FEED: z.enum(['simulated', 'aerodatabox']).optional(),
   // Phone alerts (Web Push). Both VAPID keys, from `npx web-push generate-vapid-keys`.
   // Without them, phone alerts are off and the settings page says so.

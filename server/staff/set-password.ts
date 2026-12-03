@@ -51,6 +51,22 @@ export function setPasswordEmail(input: { name: string; url: string }): { subjec
 type Send = typeof sendEmail
 
 /**
+ * Saves a new set-password link for a login and returns its address. Only a
+ * hash of the token is stored. Used by requestSetPassword (which emails it)
+ * and by the add-staff script (which prints it once for the operator).
+ */
+export async function saveSetPasswordLink(db: Db, userId: string, id: string = randomUUID()): Promise<string> {
+  const token = newLinkToken()
+  await db.insert(verification).values({
+    id,
+    identifier: SET_PASSWORD_PREFIX + hashLinkToken(token),
+    value: userId,
+    expiresAt: new Date(Date.now() + SET_PASSWORD_TTL_MS),
+  })
+  return `${appOrigin()}/set-password/${token}`
+}
+
+/**
  * Emails a set-password link to a staff login, if there is one at this
  * address. Says nothing either way, so the form can't be used to find out who
  * has a login.
@@ -67,9 +83,8 @@ export async function requestSetPassword(db: Db, email: string, deps: { send?: S
 
   // Check and claim the ten-minute slot under a lock on the login, so a burst
   // of requests can't all pass the check before one of them saves a link.
-  const token = newLinkToken()
   const id = randomUUID()
-  const claimed = await db.transaction(async (tx) => {
+  const url = await db.transaction(async (tx) => {
     await tx.select({ id: user.id }).from(user).where(eq(user.id, staff.id)).for('update')
     const [recent] = await tx
       .select({ id: verification.id })
@@ -82,18 +97,12 @@ export async function requestSetPassword(db: Db, email: string, deps: { send?: S
         ),
       )
       .limit(1)
-    if (recent) return false
-    await tx.insert(verification).values({
-      id,
-      identifier: SET_PASSWORD_PREFIX + hashLinkToken(token),
-      value: staff.id,
-      expiresAt: new Date(Date.now() + SET_PASSWORD_TTL_MS),
-    })
-    return true
+    if (recent) return null
+    return saveSetPasswordLink(tx, staff.id, id)
   })
-  if (!claimed) return
+  if (!url) return
 
-  const { subject, text } = setPasswordEmail({ name: staff.name, url: `${appOrigin()}/set-password/${token}` })
+  const { subject, text } = setPasswordEmail({ name: staff.name, url })
   let delivery: Delivery | 'failed'
   try {
     delivery = (await (deps.send ?? sendEmail)({ to: staff.email, subject, text }, { isDemo: false })).delivery

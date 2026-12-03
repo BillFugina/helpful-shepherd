@@ -4,6 +4,7 @@ import { VIEWER_ROLE_LABELS } from '../../shared/access'
 import { TryDemoButton } from '../components/TryDemoButton'
 import { useTour } from '../components/GuidedTour'
 import { startTour } from '../lib/tour'
+import { useAppMode } from '../lib/useAppMode'
 import { useTRPC } from '../lib/trpc'
 import { useMe } from '../lib/useMe'
 
@@ -11,6 +12,7 @@ export function HomePage() {
   const trpc = useTRPC()
   const health = useQuery(trpc.health.queryOptions())
   const me = useMe()
+  const mode = useAppMode()
 
   if (me.data?.guest) return <GuestTour />
   if (me.data && !me.data.twoFactorEnabled) return <Navigate to="/setup-2fa" replace />
@@ -26,6 +28,12 @@ export function HomePage() {
             {me.data.role ? `, ${VIEWER_ROLE_LABELS[me.data.role]}` : ', with no role yet'}.
           </p>
           {me.data.role ? <Link to="/seasons">Open the seasons</Link> : null}
+        </div>
+      ) : mode !== 'demo' ? (
+        <div className="card">
+          <p>
+            Staff: <Link to="/sign-in">sign in</Link> with your account.
+          </p>
         </div>
       ) : (
         <>

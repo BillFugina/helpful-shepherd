@@ -12,6 +12,7 @@ describe('checkHealth', () => {
     vi.stubEnv('DATABASE_URL', '')
     expect(await checkHealth()).toEqual({
       ok: false,
+      mode: 'demo',
       checks: { authSecret: false, fieldKey: false, database: 'missing' },
     })
   })

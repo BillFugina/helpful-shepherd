@@ -7,6 +7,7 @@ import { authClient } from '../lib/auth-client'
 import { currentSubscription, saveEndpoint, savedEndpoint, toInput } from '../lib/push'
 import { resetTour, startTour } from '../lib/tour'
 import { useTRPC } from '../lib/trpc'
+import { useAppMode } from '../lib/useAppMode'
 import { useMe } from '../lib/useMe'
 
 export function Layout() {
@@ -22,6 +23,7 @@ export function Layout() {
   const { mutateAsync: unsubscribePush } = useMutation(trpc.push.unsubscribe.mutationOptions())
   const canGetAlerts = !guest && me.data?.role === ADMIN_ROLE && me.data.twoFactorEnabled === true
   const touring = useTour()?.open === true
+  const mode = useAppMode()
 
   // Keeps phone alerts working if the browser changed this device's keys or
   // address. Only updates a device this login already turned on.
@@ -133,9 +135,9 @@ export function Layout() {
             </>
           )}
         </div>
-      ) : (
+      ) : mode === 'demo' ? (
         <div className="demo-banner">Demo with made-up people. Don't enter real personal information.</div>
-      )}
+      ) : null}
       <main>
         <Outlet />
       </main>

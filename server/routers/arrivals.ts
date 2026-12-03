@@ -27,6 +27,7 @@ import { shortName } from '../travel/records.js'
 import { appOrigin } from '../env.js'
 import { adminProcedure, router, staffProcedure } from '../trpc.js'
 import { auditChange, requireEdit, requireView } from '../writes.js'
+import { demoFeaturesOn } from '../mode.js'
 
 const can = (grants: Grants, group: FieldGroup) => levelAtLeast(levelFor(grants, group), 'view')
 
@@ -331,11 +332,12 @@ export const arrivalsRouter = router({
    * The staff live test: watch any real flight number for a few hours and see
    * AeroDataBox's pushes arrive. Shown only when an AeroDataBox key is set
    * and Inngest is on (pushes and the test's time limit both go through it).
-   * Real flights only; it never touches the demo people.
+   * Real flights only; it never touches the demo people. A demo feature:
+   * off in production (APP_MODE=production).
    */
   liveTests: adminProcedure.query(async ({ ctx }) => {
     requireView(ctx.grants, 'travel_logistics')
-    if (!adbFromEnv() || !inngestEnabled()) return { available: false as const, tests: [] }
+    if (!demoFeaturesOn() || !adbFromEnv() || !inngestEnabled()) return { available: false as const, tests: [] }
     return { available: true as const, tests: await listTests(ctx.db) }
   }),
 
@@ -343,6 +345,9 @@ export const arrivalsRouter = router({
     .input(z.object({ flightNumber: z.string().trim().min(3).max(12) }))
     .mutation(async ({ ctx, input }) => {
       requireEdit(ctx.grants, ['travel_logistics'])
+      if (!demoFeaturesOn()) {
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Live flight tests are only on the demo.' })
+      }
       const api = adbFromEnv()
       if (!api) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'No AeroDataBox key is set.' })
       if (!inngestEnabled()) {

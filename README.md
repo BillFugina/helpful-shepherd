@@ -370,6 +370,41 @@ Demo logins: `company.manager@example.com` and `finance@example.com` (change
 with `SEED_CM_EMAIL` and `SEED_FINANCE_EMAIL`). Each sets up two-factor on
 first sign-in.
 
+## Production mode
+
+One codebase runs two ways. `APP_MODE=demo` (the default) is the public demo
+above. `APP_MODE=production` is for real use, and turns every demo feature off:
+
+- No guest sign-in, no Try the demo, no `/demo`, no guided tour, no demo banner.
+- No simulated flights and no demo clock. With `FLIGHT_FEED=aerodatabox`
+  flights get live status; without it they show their booked times. The staff
+  live flight test is demo-only; the Company Manager sees the credit balance
+  instead.
+- `npm run db:seed` refuses, so no demo logins with a known password can land
+  in a real database. It also refuses on any database that was ever marked
+  production or already holds real data.
+- Any `APP_MODE` value other than `demo` counts as production, so a typo fails
+  closed. `/api/health` reports the mode.
+
+A production deployment needs its own Neon database, its own
+`BETTER_AUTH_SECRET` and `FIELD_ENCRYPTION_KEY`, its own Inngest environment
+(both deployments use the app id `helpful-shepherd`), its own web push keys,
+and no preview deployments pointed at its database.
+
+The first login is made from a terminal with the production deployment's
+settings (`APP_MODE=production`, `DATABASE_URL`, `BETTER_AUTH_SECRET`,
+`BETTER_AUTH_URL`), for example in a `.env` pulled from that Vercel project:
+
+```sh
+npm run staff:add -- --email someone@example.org --name "Their Name" --role company_manager
+```
+
+It refuses a database with demo data in it, marks the database as production
+(in the audit log, which can't be edited), creates the login with no password,
+and prints a one-time set-password link that works for an hour. Opening it
+sets the password; the first sign-in then sets up two-factor. Run it again for
+another login (`--role finance_manager`), or for a fresh link.
+
 ## Checks
 
 ```sh
