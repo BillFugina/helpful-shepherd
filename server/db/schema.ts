@@ -13,6 +13,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  time,
   timestamp,
   unique,
   uniqueIndex,
@@ -444,16 +445,15 @@ export const production = pgTable(
       .references(() => season.id, { onDelete: 'restrict' }),
     title: text('title').notNull(),
     rehearsalStart: date('rehearsal_start', { mode: 'string' }),
+    // The first call on the first rehearsal day, theatre time ("10:00:00").
+    rehearsalStartTime: time('rehearsal_start_time'),
     techStart: date('tech_start', { mode: 'string' }),
     opening: date('opening', { mode: 'string' }),
     closing: date('closing', { mode: 'string' }),
-    performanceSchedule: text('performance_schedule'),
     venueName: text('venue_name'),
     venueCapacity: integer('venue_capacity'),
     topTicketCents: integer('top_ticket_cents'),
-    scheduledPerformances: integer('scheduled_performances'),
     rehearsalLocation: text('rehearsal_location'),
-    rehearsalCallTime: text('rehearsal_call_time'),
     isDemo: boolean('is_demo').notNull().default(false),
     ...timestamps,
   },
@@ -461,7 +461,7 @@ export const production = pgTable(
     index('production_season_id_idx').on(t.seasonId),
     check(
       'production_venue_numbers_positive',
-      sql`coalesce(${t.venueCapacity}, 1) > 0 and coalesce(${t.topTicketCents}, 0) >= 0 and coalesce(${t.scheduledPerformances}, 1) > 0`,
+      sql`coalesce(${t.venueCapacity}, 1) > 0 and coalesce(${t.topTicketCents}, 0) >= 0`,
     ),
     // Each date that's set comes on or after the ones before it.
     check(
@@ -489,6 +489,23 @@ export const production = pgTable(
       sql`${t.techStart} is null or ${t.closing} is null or ${t.techStart} <= ${t.closing}`,
     ),
   ],
+)
+
+/** One scheduled performance of a production: its date, curtain time and an optional note. */
+export const scheduledPerformance = pgTable(
+  'performance',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // Cascade: a production's performances go with it.
+    productionId: uuid('production_id')
+      .notNull()
+      .references(() => production.id, { onDelete: 'cascade' }),
+    performsOn: date('performs_on', { mode: 'string' }).notNull(),
+    startsAt: time('starts_at').notNull(),
+    note: text('note'),
+    ...timestamps,
+  },
+  (t) => [index('performance_production_id_idx').on(t.productionId, t.performsOn, t.startsAt)],
 )
 
 export const agent = pgTable(

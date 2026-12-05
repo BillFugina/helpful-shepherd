@@ -6,6 +6,7 @@ import {
   SEASON_FIELDS,
 } from '../../shared/roster.js'
 import type { agent, conflict, engagement, production, season } from '../db/schema.js'
+import { clockValue } from '../../shared/time.js'
 
 /*
  * Rows shaped for filterRecord: only the registry's fields, never bookkeeping
@@ -35,16 +36,15 @@ export function productionRecord(row: typeof production.$inferSelect): Productio
     seasonId: row.seasonId,
     title: row.title,
     rehearsalStart: row.rehearsalStart,
+    // Postgres gives "10:00:00"; the app works in "10:00".
+    rehearsalStartTime: row.rehearsalStartTime ? clockValue(row.rehearsalStartTime) : null,
     techStart: row.techStart,
     opening: row.opening,
     closing: row.closing,
-    performanceSchedule: row.performanceSchedule,
     venueName: row.venueName,
     venueCapacity: row.venueCapacity,
     topTicketCents: row.topTicketCents,
-    scheduledPerformances: row.scheduledPerformances,
     rehearsalLocation: row.rehearsalLocation,
-    rehearsalCallTime: row.rehearsalCallTime,
   }
 }
 

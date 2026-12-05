@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server'
-import { eq } from 'drizzle-orm'
+import { count, eq } from 'drizzle-orm'
 import {
   blankFields,
   resolveContract,
@@ -8,10 +8,19 @@ import {
   type ResolvedField,
   type TemplateFormat,
 } from '../../shared/contracts.js'
-import { localDate, THEATRE_TZ } from '../../shared/time.js'
+import { clockLabel, localDate, THEATRE_TZ } from '../../shared/time.js'
 import { decryptField, fieldKey } from '../crypto/fields.js'
 import type { Db } from '../db/client.js'
-import { contract, contractTemplate, engagement, organization, person, production, season } from '../db/schema.js'
+import {
+  contract,
+  contractTemplate,
+  engagement,
+  organization,
+  person,
+  production,
+  scheduledPerformance,
+  season,
+} from '../db/schema.js'
 import { PERSON_STORAGE } from '../registry/person.js'
 
 export const EMPTY_ORGANIZATION: OrganizationValues = {
@@ -80,6 +89,11 @@ export async function contractContext(db: Db, engagementId: string, today: strin
     .where(eq(engagement.id, engagementId))
     .limit(1)
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'That engagement no longer exists.' })
+  // The union forms ask how many performances are scheduled: count the list.
+  const [scheduled] = await db
+    .select({ n: count() })
+    .from(scheduledPerformance)
+    .where(eq(scheduledPerformance.productionId, row.production.id))
   const c: ContractContext = {
     today,
     employer: await loadOrganization(db),
@@ -105,9 +119,9 @@ export async function contractContext(db: Db, engagementId: string, today: strin
       venueName: row.production.venueName,
       venueCapacity: row.production.venueCapacity,
       topTicketCents: row.production.topTicketCents,
-      scheduledPerformances: row.production.scheduledPerformances,
+      scheduledPerformances: scheduled?.n || null,
       rehearsalLocation: row.production.rehearsalLocation,
-      rehearsalCallTime: row.production.rehearsalCallTime,
+      rehearsalCallTime: clockLabel(row.production.rehearsalStartTime) || null,
     },
     season: { name: row.seasonName },
   }

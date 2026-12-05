@@ -72,17 +72,24 @@ export const PRODUCTION_FIELDS = {
   seasonId: 'id',
   title: 'general',
   rehearsalStart: 'general',
+  rehearsalStartTime: 'general',
   techStart: 'general',
   opening: 'general',
   closing: 'general',
-  performanceSchedule: 'general',
   // What the union contracts ask about the run.
   venueName: 'general',
   venueCapacity: 'general',
   topTicketCents: 'general',
-  scheduledPerformances: 'general',
   rehearsalLocation: 'general',
-  rehearsalCallTime: 'general',
+} as const satisfies FieldMap
+
+/**
+ * What a production form can write: its own columns plus its list of
+ * performances, which lives in its own table but is General like the rest.
+ */
+export const PRODUCTION_WRITE_FIELDS = {
+  ...PRODUCTION_FIELDS,
+  performances: 'general',
 } as const satisfies FieldMap
 
 /** Agents are contact details, per the plan's Contact group ("cell, email, agent"). */
@@ -179,20 +186,32 @@ export const updateSeasonInput = z
   .extend(seasonFields.partial().shape)
   .superRefine((v, ctx) => datesInOrder(v, ctx, ['startsOn', 'endsOn']))
 
+/** A 24-hour clock time, "19:30", as a time input gives it. */
+export const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time like 7:30 PM.')
+
+/** One scheduled performance: the date, curtain time and an optional note. */
+export const performanceInput = z.object({
+  performsOn: isoDate,
+  startsAt: clockTime,
+  note: optionalText(200),
+})
+export type PerformanceInput = z.infer<typeof performanceInput>
+
 const PRODUCTION_DATE_ORDER = ['rehearsalStart', 'techStart', 'opening', 'closing'] as const
 export const productionFields = z.object({
   title: trimmed(160),
   rehearsalStart: optionalDate,
+  // The first call on the first rehearsal day; contracts print it as the first call time.
+  rehearsalStartTime: clockTime.nullable().optional(),
   techStart: optionalDate,
   opening: optionalDate,
   closing: optionalDate,
-  performanceSchedule: optionalText(2000),
   venueName: optionalText(160),
   venueCapacity: z.number().int().min(1).max(100_000).nullable().optional(),
   topTicketCents: z.number().int().min(0).max(1_000_000).nullable().optional(),
-  scheduledPerformances: z.number().int().min(1).max(1000).nullable().optional(),
   rehearsalLocation: optionalText(200),
-  rehearsalCallTime: optionalText(20),
+  /** The whole list; saving it replaces the performances already saved. */
+  performances: z.array(performanceInput).max(300).optional(),
 })
 export const createProductionInput = z
   .object({ seasonId: z.uuid() })
