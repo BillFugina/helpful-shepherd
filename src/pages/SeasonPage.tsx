@@ -12,7 +12,7 @@ import {
 import { parseMoney } from '../../shared/import'
 import { required } from '../components/TermsFields'
 import { errorText } from '../lib/errors'
-import { displayName, formatDate, moneyValidator, TextArea, TextInput, useCan } from '../lib/fields'
+import { displayName, formatDate, moneyValidator, seasonDates, TextArea, TextInput, useCan } from '../lib/fields'
 import { useTRPC } from '../lib/trpc'
 import type { Outputs } from '../lib/types'
 
@@ -43,8 +43,14 @@ export function SeasonPage() {
         ) : null}
       </div>
       <p className="muted">
-        {season.program ? PROGRAM_LABELS[season.program] : null} · {formatDate(season.startsOn)} to{' '}
-        {formatDate(season.endsOn)} · {productions.length} productions · {total} people contracted
+        {[
+          season.program ? PROGRAM_LABELS[season.program] : null,
+          seasonDates(season.firstDate, season.lastDate),
+          `${productions.length} productions`,
+          `${total} people contracted`,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       </p>
       {adding ? <ProductionForm seasonId={season.id} onDone={() => setAdding(false)} /> : null}
       {productions.length === 0 && !adding ? <p className="muted">No productions yet.</p> : null}

@@ -111,6 +111,23 @@ describe.skipIf(!url)('roster against Postgres', () => {
     expect(row?.program).toBe('childrens_theatre')
   })
 
+  it('a season needs no dates of its own, and takes its span from its productions', async () => {
+    const s = await asCm().seasons.create({ name: `Undated ${tag}`, program: 'childrens_theatre' })
+    seasons.push(s.id)
+    let listed = (await asCm().seasons.list()).find((x) => x.id === s.id)
+    expect(listed).toMatchObject({ startsOn: null, endsOn: null, firstDate: null, lastDate: null })
+    await asCm().productions.create({
+      seasonId: s.id,
+      title: `Undated show ${tag}`,
+      rehearsalStart: '2031-09-01',
+      closing: '2031-10-05',
+    })
+    listed = (await asCm().seasons.list()).find((x) => x.id === s.id)
+    expect(listed).toMatchObject({ firstDate: '2031-09-01', lastDate: '2031-10-05' })
+    const dash = await asCm().seasons.dashboard({ id: s.id })
+    expect(dash.season).toMatchObject({ firstDate: '2031-09-01', lastDate: '2031-10-05' })
+  })
+
   let engagementId = ''
   let personId = ''
 

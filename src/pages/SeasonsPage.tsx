@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router'
 import { PROGRAM_LABELS, PROGRAMS, type Program } from '../../shared/roster'
 import { required } from '../components/TermsFields'
 import { errorText } from '../lib/errors'
-import { formatDate, Select, TextInput, useCan } from '../lib/fields'
+import { seasonDates, Select, TextInput, useCan } from '../lib/fields'
 import { useTRPC } from '../lib/trpc'
 
 const PROGRAM_OPTIONS = PROGRAMS.map((p) => ({ value: p, label: PROGRAM_LABELS[p] }))
@@ -39,7 +39,9 @@ export function SeasonsPage() {
               {s.name}
             </Link>
             <span className="muted">
-              {s.program ? PROGRAM_LABELS[s.program] : null} · {formatDate(s.startsOn)} to {formatDate(s.endsOn)}
+              {[s.program ? PROGRAM_LABELS[s.program] : null, seasonDates(s.firstDate, s.lastDate)]
+                .filter(Boolean)
+                .join(' · ')}
             </span>
             <span>
               {s.productionCount} productions · {s.engagementCount} people contracted
@@ -57,7 +59,7 @@ function NewSeasonForm({ onDone }: { onDone: () => void }) {
   const navigate = useNavigate()
   const create = useMutation(trpc.seasons.create.mutationOptions())
   const form = useForm({
-    defaultValues: { name: '', program: 'main_stage' as Program, startsOn: '', endsOn: '' },
+    defaultValues: { name: '', program: 'main_stage' as Program },
     onSubmit: async ({ value }) => {
       const { id } = await create.mutateAsync(value)
       await queryClient.invalidateQueries({ queryKey: trpc.seasons.list.queryKey() })
@@ -75,16 +77,23 @@ function NewSeasonForm({ onDone }: { onDone: () => void }) {
     >
       <div className="grid">
         <form.Field name="name" validators={{ onChange: required }}>
-          {(f) => <TextInput field={f} label="Name" placeholder="2027-28 Season" />}
+          {(f) => (
+            <TextInput
+              field={f}
+              label="Season name"
+              placeholder="2027 Main Stage Season"
+              // A plain "name" field invites the browser to offer whatever it
+              // has saved for other forms, like ticket prices. Turn that off.
+              name="season-title"
+              autoComplete="off"
+              data-1p-ignore
+              data-lpignore="true"
+            />
+          )}
         </form.Field>
         <form.Field name="program">{(f) => <Select field={f} label="Program" options={PROGRAM_OPTIONS} />}</form.Field>
-        <form.Field name="startsOn" validators={{ onChange: required }}>
-          {(f) => <TextInput field={f} type="date" label="Starts" />}
-        </form.Field>
-        <form.Field name="endsOn" validators={{ onChange: required }}>
-          {(f) => <TextInput field={f} type="date" label="Ends" />}
-        </form.Field>
       </div>
+      <p className="muted small">The season&rsquo;s dates come from its productions once you add them.</p>
       <div className="actions">
         <button type="submit" disabled={create.isPending}>
           {create.isPending ? 'Saving…' : 'Create season'}
