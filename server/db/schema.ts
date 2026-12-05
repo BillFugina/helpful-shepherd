@@ -508,6 +508,29 @@ export const scheduledPerformance = pgTable(
   (t) => [index('performance_production_id_idx').on(t.productionId, t.performsOn, t.startsAt)],
 )
 
+/**
+ * A show's important dates, from its dates document: design deadlines,
+ * production meetings, tech, first performance. A day can have several items;
+ * position keeps them in the document's order.
+ */
+export const importantDate = pgTable(
+  'important_date',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // Cascade: a production's dates go with it.
+    productionId: uuid('production_id')
+      .notNull()
+      .references(() => production.id, { onDelete: 'cascade' }),
+    onDate: date('on_date', { mode: 'string' }).notNull(),
+    item: text('item').notNull(),
+    // Bold in the document: a meeting or a must-attend.
+    highlighted: boolean('highlighted').notNull().default(false),
+    position: integer('position').notNull(),
+    ...timestamps,
+  },
+  (t) => [index('important_date_production_id_idx').on(t.productionId, t.onDate, t.position)],
+)
+
 export const agent = pgTable(
   'agent',
   {

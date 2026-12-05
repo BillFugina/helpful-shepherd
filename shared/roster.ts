@@ -7,6 +7,7 @@
  */
 import { z } from 'zod'
 import type { FieldMap } from './access.js'
+import { MAX_IMPORTANT_DATES, MAX_ITEM_LENGTH } from './importantDates.js'
 
 // ---------------------------------------------------------------------------
 // Enums
@@ -84,12 +85,14 @@ export const PRODUCTION_FIELDS = {
 } as const satisfies FieldMap
 
 /**
- * What a production form can write: its own columns plus its list of
- * performances, which lives in its own table but is General like the rest.
+ * What a production form can write: its own columns plus its lists of
+ * performances and important dates, which live in their own tables but are
+ * General like the rest.
  */
 export const PRODUCTION_WRITE_FIELDS = {
   ...PRODUCTION_FIELDS,
   performances: 'general',
+  importantDates: 'general',
 } as const satisfies FieldMap
 
 /** Agents are contact details, per the plan's Contact group ("cell, email, agent"). */
@@ -197,6 +200,14 @@ export const performanceInput = z.object({
 })
 export type PerformanceInput = z.infer<typeof performanceInput>
 
+/** One item on a show's important dates list. */
+export const importantDateInput = z.object({
+  on: isoDate,
+  item: trimmed(MAX_ITEM_LENGTH),
+  highlighted: z.boolean().optional(),
+})
+export type ImportantDateInput = z.infer<typeof importantDateInput>
+
 const PRODUCTION_DATE_ORDER = ['rehearsalStart', 'techStart', 'opening', 'closing'] as const
 export const productionFields = z.object({
   title: trimmed(160),
@@ -212,6 +223,8 @@ export const productionFields = z.object({
   rehearsalLocation: optionalText(200),
   /** The whole list; saving it replaces the performances already saved. */
   performances: z.array(performanceInput).max(300).optional(),
+  /** The whole list, in order; saving it replaces the dates already saved. */
+  importantDates: z.array(importantDateInput).max(MAX_IMPORTANT_DATES).optional(),
 })
 export const createProductionInput = z
   .object({ seasonId: z.uuid() })

@@ -24,6 +24,7 @@ import {
   housingPreference,
   housingRoom,
   housingUnit,
+  importantDate,
   organization,
   person,
   production,
@@ -147,6 +148,36 @@ export function demoPerformances(
     }
   }
   return out
+}
+
+/**
+ * A demo show's important dates, the kind a dates document lists: design
+ * deadlines weeks ahead, production meetings (highlighted), first rehearsal,
+ * tech and the first performance.
+ */
+export function demoImportantDates(p: {
+  rehearsalStart: string
+  techStart: string
+  opening: string
+}): { on: string; item: string; highlighted: boolean }[] {
+  return [
+    { on: addDays(p.rehearsalStart, -98), item: 'Preliminary scenic design due (demo)', highlighted: false },
+    { on: addDays(p.rehearsalStart, -84), item: 'Preliminary costume design due (demo)', highlighted: false },
+    { on: addDays(p.rehearsalStart, -70), item: 'Final scenic design due (demo)', highlighted: false },
+    { on: addDays(p.rehearsalStart, -49), item: 'First production meeting (demo)', highlighted: true },
+    { on: addDays(p.rehearsalStart, -49), item: 'Rough wig and hair designs due (demo)', highlighted: false },
+    { on: addDays(p.rehearsalStart, -7), item: 'Light plot and speaker plot due (demo)', highlighted: false },
+    { on: addDays(p.rehearsalStart, -7), item: 'Rehearsal space taped out (demo)', highlighted: false },
+    {
+      on: p.rehearsalStart,
+      item: 'First rehearsal and production meeting (all designers present, demo)',
+      highlighted: true,
+    },
+    { on: addDays(p.techStart, -1), item: 'Designer run (demo)', highlighted: true },
+    { on: p.techStart, item: 'First day in the theatre, tech begins (demo)', highlighted: true },
+    { on: addDays(p.opening, -1), item: 'Final dress 7:30 PM (demo)', highlighted: true },
+    { on: p.opening, item: 'First performance 7:30 PM (demo)', highlighted: true },
+  ]
 }
 
 /** Invented titles, so the demo never looks like a real season's casting. */
@@ -481,6 +512,17 @@ export async function reseedDemo(db: Db, key?: Buffer): Promise<DemoCounts> {
         demoPerformances(DEMO_PRODUCTIONS[k]!.opening, DEMO_PRODUCTIONS[k]!.closing).map((p) => ({
           ...p,
           productionId: prod.id,
+        })),
+      ),
+    )
+    await tx.insert(importantDate).values(
+      productions.flatMap((prod, k) =>
+        demoImportantDates(DEMO_PRODUCTIONS[k]!).map((d, position) => ({
+          productionId: prod.id,
+          onDate: d.on,
+          item: d.item,
+          highlighted: d.highlighted,
+          position,
         })),
       ),
     )

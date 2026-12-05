@@ -10,12 +10,22 @@ import {
   PRODUCTION_FIELDS,
   PRODUCTION_WRITE_FIELDS,
   SEASON_FIELDS,
+  type ImportantDateInput,
   type PerformanceInput,
   updateProductionInput,
   updateSeasonInput,
 } from '../../shared/roster.js'
 import type { Db } from '../db/client.js'
-import { agent, conflict, engagement, person, production, scheduledPerformance, season } from '../db/schema.js'
+import {
+  agent,
+  conflict,
+  engagement,
+  importantDate,
+  person,
+  production,
+  scheduledPerformance,
+  season,
+} from '../db/schema.js'
 import { conflictRecord, engagementRecord, productionRecord, seasonRecord } from '../roster/records.js'
 import { router, staffProcedure } from '../trpc.js'
 import { auditChange, friendly, groupsOf, requireEdit, requireView, writtenKeys } from '../writes.js'
@@ -71,6 +81,46 @@ async function replacePerformances(db: Db, productionId: string, list: Performan
     await db
       .insert(scheduledPerformance)
       .values(list.map((p) => ({ productionId, performsOn: p.performsOn, startsAt: p.startsAt, note: p.note ?? null })))
+}
+
+/** A saved important date as the client sees it. */
+export interface ImportantDateRow {
+  id: string
+  on: string
+  item: string
+  highlighted: boolean
+}
+
+/** Each production's important dates in order, keyed by production id. */
+async function importantDatesFor(db: Db, productionIds: string[]): Promise<Map<string, ImportantDateRow[]>> {
+  const out = new Map<string, ImportantDateRow[]>()
+  if (!productionIds.length) return out
+  const rows = await db
+    .select()
+    .from(importantDate)
+    .where(inArray(importantDate.productionId, productionIds))
+    .orderBy(asc(importantDate.onDate), asc(importantDate.position))
+  for (const r of rows) {
+    const list = out.get(r.productionId) ?? []
+    list.push({ id: r.id, on: r.onDate, item: r.item, highlighted: r.highlighted })
+    out.set(r.productionId, list)
+  }
+  return out
+}
+
+/** Replaces a production's important dates with this list, keeping its order within each day. */
+async function replaceImportantDates(db: Db, productionId: string, list: ImportantDateInput[]): Promise<void> {
+  await db.delete(importantDate).where(eq(importantDate.productionId, productionId))
+  if (list.length)
+    await db.insert(importantDate).values(
+      list.map((d, position) => ({
+        productionId,
+        onDate: d.on,
+        item: d.item,
+        highlighted: d.highlighted ?? false,
+        position,
+      })),
+    )
 }
 
 export const seasonsRouter = router({
@@ -184,6 +234,7 @@ export const seasonsRouter = router({
     const conflictsBy = new Map(conflictCounts.map((c) => [c.engagementId, c.n]))
     const seesContact = levelAtLeast(levelFor(ctx.grants, 'contact'), 'view')
     const performances = await performancesFor(ctx.db, productionIds)
+    const importantDates = await importantDatesFor(ctx.db, productionIds)
 
     const dated = productions.flatMap((p) =>
       [p.rehearsalStart, p.techStart, p.opening, p.closing].filter((d): d is string => !!d),
@@ -201,6 +252,7 @@ export const seasonsRouter = router({
       productions: productions.map((p) => ({
         ...filterRecord(productionRecord(p), PRODUCTION_FIELDS, ctx.grants),
         performances: performances.get(p.id) ?? [],
+        importantDates: importantDates.get(p.id) ?? [],
         engagements: rows
           .filter((r) => r.engagement.productionId === p.id)
           .map((r) => ({
@@ -274,9 +326,11 @@ export const productionsRouter = router({
       .limit(1)
     if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'That production no longer exists.' })
     const performances = await performancesFor(ctx.db, [row.production.id])
+    const importantDates = await importantDatesFor(ctx.db, [row.production.id])
     return {
       ...filterRecord(productionRecord(row.production), PRODUCTION_FIELDS, ctx.grants),
       performances: performances.get(row.production.id) ?? [],
+      importantDates: importantDates.get(row.production.id) ?? [],
       seasonName: row.seasonName,
     }
   }),
@@ -284,12 +338,13 @@ export const productionsRouter = router({
   create: staffProcedure.input(createProductionInput).mutation(async ({ ctx, input }) => {
     const keys = writtenKeys(input, PRODUCTION_WRITE_FIELDS)
     requireEdit(ctx.grants, groupsOf(keys, PRODUCTION_WRITE_FIELDS))
-    const { performances, ...columns } = input
+    const { performances, importantDates, ...columns } = input
     const created = await friendly(() =>
       ctx.db.transaction(async (tx) => {
         await seasonOrThrow(tx, input.seasonId)
         const [row] = await tx.insert(production).values(columns).returning({ id: production.id })
         if (performances) await replacePerformances(tx, row!.id, performances)
+        if (importantDates) await replaceImportantDates(tx, row!.id, importantDates)
         await auditChange(tx, ctx.user, {
           action: 'create',
           recordType: 'production',
@@ -306,13 +361,13 @@ export const productionsRouter = router({
   }),
 
   update: staffProcedure.input(updateProductionInput).mutation(async ({ ctx, input }) => {
-    const { id, performances, ...changes } = input
-    const keys = writtenKeys({ ...changes, performances }, PRODUCTION_WRITE_FIELDS)
+    const { id, performances, importantDates, ...changes } = input
+    const keys = writtenKeys({ ...changes, performances, importantDates }, PRODUCTION_WRITE_FIELDS)
     requireEdit(ctx.grants, groupsOf(keys, PRODUCTION_WRITE_FIELDS))
     if (!keys.length) return { id }
     const saved = await friendly(() =>
       ctx.db.transaction(async (tx) => {
-        // updated_at is set explicitly so a save that only changes the performances still has a column to set.
+        // updated_at is set explicitly so a save that only changes a list still has a column to set.
         const [updated] = await tx
           .update(production)
           .set({ ...changes, updatedAt: new Date() })
@@ -320,6 +375,7 @@ export const productionsRouter = router({
           .returning({ id: production.id })
         if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'That production no longer exists.' })
         if (performances) await replacePerformances(tx, id, performances)
+        if (importantDates) await replaceImportantDates(tx, id, importantDates)
         await auditChange(tx, ctx.user, {
           action: 'update',
           recordType: 'production',
