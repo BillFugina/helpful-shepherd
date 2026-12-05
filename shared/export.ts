@@ -21,6 +21,7 @@ export const EXPORT_TABLES = [
   { name: 'seasons', label: 'Seasons' },
   { name: 'productions', label: 'Productions' },
   { name: 'performances', label: 'Scheduled performances' },
+  { name: 'important_dates', label: 'Important dates' },
   { name: 'people', label: 'People' },
   { name: 'agents', label: 'Agents' },
   { name: 'engagements', label: 'Engagements (each person’s deal on a production)' },

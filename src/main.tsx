@@ -17,6 +17,7 @@ import { ContractPage, ContractSettingsPage, ProductionContractsPage } from './p
 import { ConnectPage } from './pages/ConnectPage'
 import { DemoPage } from './pages/DemoPage'
 import { DocumentSettingsPage, DocumentsPage, ProductionDocumentsPage, UploadPage } from './pages/DocumentPages'
+import { ImportantDatesPage } from './pages/ImportantDatesPage'
 import { DraftsPage } from './pages/DraftsPage'
 import { ExportPage } from './pages/ExportPage'
 import { EngagementPage } from './pages/EngagementPage'
@@ -63,6 +64,7 @@ const router = createBrowserRouter([
           { path: '/contracts/settings', element: <ContractSettingsPage /> },
           { path: '/contracts/:contractId', element: <ContractPage /> },
           { path: '/productions/:productionId/documents', element: <ProductionDocumentsPage /> },
+          { path: '/productions/:productionId/dates', element: <ImportantDatesPage /> },
           { path: '/documents', element: <DocumentsPage /> },
           { path: '/documents/settings', element: <DocumentSettingsPage /> },
           { path: '/arrivals', element: <ArrivalsPage /> },

@@ -12,7 +12,7 @@ import {
 import { parseMoney } from '../../shared/import'
 import { required } from '../components/TermsFields'
 import { errorText } from '../lib/errors'
-import { clockLabel, clockValue } from '../../shared/time'
+import { clockLabel, clockValue, localDate, THEATRE_TZ } from '../../shared/time'
 import { displayName, formatDate, moneyValidator, seasonDates, TextInput, useCan } from '../lib/fields'
 import { useTRPC } from '../lib/trpc'
 import type { Outputs } from '../lib/types'
@@ -83,6 +83,7 @@ function ProductionCard({ seasonId, production: p }: { seasonId: string; product
             Opens {formatDate(p.opening)} · Closes {formatDate(p.closing)}
           </p>
           <PerformanceSummary performances={p.performances} />
+          <NextDate productionId={p.id} dates={p.importantDates} />
         </div>
         {can('general', 'edit') ? (
           <div className="actions">
@@ -91,6 +92,9 @@ function ProductionCard({ seasonId, production: p }: { seasonId: string; product
             </Link>
             <Link className="button secondary" to={`/productions/${p.id}/import`}>
               Import
+            </Link>
+            <Link className="button secondary" to={`/productions/${p.id}/dates`}>
+              Dates
             </Link>
             {can('contracts', 'view') ? (
               <Link className="button secondary" to={`/productions/${p.id}/contracts`}>
@@ -219,6 +223,33 @@ const wholeNumber = ({ value }: { value: string }) =>
   !value.trim() || /^[1-9]\d*$/.test(value.trim()) ? undefined : 'Enter a whole number'
 
 type PerformanceDraft = { key: number; performsOn: string; startsAt: string; note: string }
+
+/** The next important date, so a deadline on the dates document doesn't slip by. */
+function NextDate({ productionId, dates }: { productionId: string; dates: ProductionRow['importantDates'] }) {
+  if (!dates.length) return null
+  const today = localDate(new Date(), THEATRE_TZ)
+  const next = dates.filter((d) => d.on >= today)
+  const day = next[0]?.on
+  const items = next.filter((d) => d.on === day)
+  return (
+    <p className="small">
+      {day ? (
+        <>
+          Next date: {weekday(day)} {formatDate(day)},{' '}
+          {items.map((d, i) => (
+            <span key={d.id}>
+              {i ? '; ' : ''}
+              {d.highlighted ? <strong>{d.item}</strong> : d.item}
+            </span>
+          ))}{' '}
+        </>
+      ) : (
+        <span className="muted">All of this show’s important dates are past. </span>
+      )}
+      <Link to={`/productions/${productionId}/dates`}>All dates</Link>
+    </p>
+  )
+}
 
 /** "13 performances, Jan 30, 2027 to Feb 14, 2027", with the list behind a toggle. */
 function PerformanceSummary({ performances }: { performances: ProductionRow['performances'] }) {

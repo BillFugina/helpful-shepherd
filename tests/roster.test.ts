@@ -167,6 +167,35 @@ describe.skipIf(!url)('roster against Postgres', () => {
     expect(clockLabel('12:00')).toBe('12:00 PM')
   })
 
+  it('a production keeps its important dates in order, and a save replaces them', async () => {
+    const s = await asCm().seasons.create({ name: `Dates ${tag}`, program: 'main_stage' })
+    seasons.push(s.id)
+    const p = await asCm().productions.create({ seasonId: s.id, title: `Dates show ${tag}` })
+    await asCm().productions.update({
+      id: p.id,
+      importantDates: [
+        { on: '2031-10-12', item: 'Preliminary scenic design due' },
+        { on: '2031-11-30', item: 'First production meeting', highlighted: true },
+        { on: '2031-11-30', item: 'Rough wig designs due' },
+      ],
+    })
+    let got = await asCm().productions.get({ id: p.id })
+    expect(got.importantDates.map((d) => [d.on, d.item, d.highlighted])).toEqual([
+      ['2031-10-12', 'Preliminary scenic design due', false],
+      ['2031-11-30', 'First production meeting', true],
+      ['2031-11-30', 'Rough wig designs due', false],
+    ])
+    const dash = await asCm().seasons.dashboard({ id: s.id })
+    expect(dash.productions.find((x) => x.id === p.id)?.importantDates).toHaveLength(3)
+
+    await asCm().productions.update({ id: p.id, importantDates: [] })
+    got = await asCm().productions.get({ id: p.id })
+    expect(got.importantDates).toEqual([])
+    await expect(
+      asCm().productions.update({ id: p.id, importantDates: [{ on: '2031-13-01', item: 'Not a date' }] }),
+    ).rejects.toThrow()
+  })
+
   let engagementId = ''
   let personId = ''
 

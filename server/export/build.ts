@@ -49,6 +49,7 @@ import {
   housingPreference,
   housingRoom,
   housingUnit,
+  importantDate,
   organization,
   person,
   production,
@@ -134,6 +135,15 @@ export const EXPORT_FIELDS = {
     performsOn: 'general',
     startsAt: 'general',
     note: 'general',
+    ...times('general'),
+  },
+  important_dates: {
+    id: 'id',
+    productionId: 'id',
+    onDate: 'general',
+    item: 'general',
+    highlighted: 'general',
+    position: 'general',
     ...times('general'),
   },
   people: { ...PERSON_FIELDS, isDemo: 'general', ...times('general') },
@@ -303,6 +313,10 @@ export async function buildExport(db: Db, opts: ExportOptions): Promise<ExportRe
           asc(scheduledPerformance.performsOn),
           asc(scheduledPerformance.startsAt),
         ),
+      importantDates: await tx
+        .select()
+        .from(importantDate)
+        .orderBy(asc(importantDate.productionId), asc(importantDate.onDate), asc(importantDate.position)),
       people: await tx.select().from(person).orderBy(asc(person.legalName), asc(person.id)),
       agents: await tx.select().from(agent).orderBy(asc(agent.name), asc(agent.id)),
       engagements: await tx.select().from(engagement).orderBy(asc(engagement.createdAt), asc(engagement.id)),
@@ -438,6 +452,7 @@ export async function buildExport(db: Db, opts: ExportOptions): Promise<ExportRe
     seasons: raw.seasons,
     productions: raw.productions,
     performances: raw.performances,
+    important_dates: raw.importantDates,
     people,
     agents: raw.agents,
     engagements: raw.engagements,
