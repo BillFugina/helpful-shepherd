@@ -136,7 +136,19 @@ describe('reading a dates document', () => {
       { on: '2027-01-11', item: 'Light plot due', highlighted: false },
       { on: '2027-01-11', item: '10-15 people at the read', highlighted: false },
     ])
-    expect(skipped).toEqual(['Date', 'Event'])
+    expect(skipped).toEqual(['Date Event'])
+  })
+
+  it('keeps a pasted row with an unreadable date off the day before', () => {
+    const { dates, skipped } = importantDatesFromText(
+      '11/30/26\tFirst production meeting\nTBD\tBand read\nBring the band list\n12/2\tDesign check-in',
+      2026,
+    )
+    expect(dates).toEqual([
+      { on: '2026-11-30', item: 'First production meeting', highlighted: false },
+      { on: '2026-12-02', item: 'Design check-in', highlighted: false },
+    ])
+    expect(skipped).toEqual(['TBD Band read', 'Bring the band list'])
   })
 
   it('sorts by date and keeps each day in document order', () => {

@@ -266,7 +266,10 @@ export function importantDatesFromDocx(xml: string, fallbackYear: number): Impor
 export function importantDatesFromText(text: string, fallbackYear: number): ImportResult {
   const dates: ImportedDate[] = []
   const skipped: string[] = []
+  // current is the day that following lines belong to; last is the latest
+  // date read, kept for the year and order even after an unreadable row.
   let current: string | null = null
+  let last: string | null = null
   const add = (raw: string) => {
     const bold = starred(raw)
     const item = clean(raw)
@@ -274,11 +277,24 @@ export function importantDatesFromText(text: string, fallbackYear: number): Impo
   }
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue
-    for (const cell of line.split('\t')) {
+    const cells = line.split('\t')
+    // A table row whose first cell isn't a date (like "TBD") is unreadable:
+    // report it, and keep its lines off the day before.
+    const head = cells[0] ?? ''
+    if (cells.length > 1 && head.trim()) {
+      const first = head.replace(/\*\*/g, '')
+      if (!readDate(first, yearOf(last) ?? fallbackYear, last)) {
+        skipped.push(line.replace(/\t+/g, ' ').trim().slice(0, 200))
+        current = null
+        continue
+      }
+    }
+    for (const cell of cells) {
       if (!cell.trim()) continue
-      const read = readDate(cell.replace(/\*\*/g, ''), yearOf(current) ?? fallbackYear, current)
+      const read = readDate(cell.replace(/\*\*/g, ''), yearOf(last) ?? fallbackYear, last)
       if (read) {
         current = read.on
+        last = read.on
         if (read.rest) add(cell.includes('**') ? `**${read.rest}**` : read.rest)
       } else if (current) {
         add(cell)
