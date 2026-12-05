@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server'
-import { and, asc, eq, ilike, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { filterRecord, levelAtLeast, levelFor, PERSON_FIELDS } from '../../shared/access.js'
 import { ENGAGEMENT_FIELDS, personFields, updatePersonInput } from '../../shared/roster.js'
@@ -45,7 +45,11 @@ export const peopleRouter = router({
           .innerJoin(season, eq(season.id, production.seasonId))
           .leftJoin(agent, eq(agent.id, engagement.agentId))
           .where(eq(engagement.personId, row.id))
-          .orderBy(sql`${season.startsOn} desc nulls last`, sql`${production.rehearsalStart} desc nulls last`)
+          // Newest first by the production's own dates, since new seasons have no dates of their own.
+          .orderBy(
+            sql`coalesce(${production.rehearsalStart}, ${production.techStart}, ${production.opening}, ${production.closing}, ${season.startsOn}) desc nulls last`,
+            desc(engagement.createdAt),
+          )
       : []
     const latestWithAgent = history.find((h) => h.engagement.agentId)
     return {
