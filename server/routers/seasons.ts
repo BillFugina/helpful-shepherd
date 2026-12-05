@@ -186,7 +186,9 @@ export const productionsRouter = router({
       .from(production)
       .innerJoin(season, eq(season.id, production.seasonId))
       .orderBy(
-        sql`${season.startsOn} desc nulls last`,
+        // Newest season first, by its earliest production date (as seasons.list does), else its stored start.
+        sql`coalesce((select min(least(p2.rehearsal_start, p2.tech_start, p2.opening, p2.closing)) from production p2 where p2.season_id = ${season.id}), ${season.startsOn}) desc nulls last`,
+        asc(season.name),
         sql`${production.rehearsalStart} asc nulls last`,
         asc(production.title),
       )
