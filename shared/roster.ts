@@ -12,12 +12,16 @@ import type { FieldMap } from './access.js'
 // Enums
 // ---------------------------------------------------------------------------
 
-/** A season belongs to one program, so the children's theater can come in later beside the main stage. */
+/**
+ * A season belongs to one program: the main stage or TR ACT, the youth
+ * program. The stored value for TR ACT is still 'childrens_theatre'; only the
+ * label people see changed (Ash, Dec 5, 2026).
+ */
 export const PROGRAMS = ['main_stage', 'childrens_theatre'] as const
 export type Program = (typeof PROGRAMS)[number]
 export const PROGRAM_LABELS: Record<Program, string> = {
   main_stage: 'Main stage',
-  childrens_theatre: "Children's theatre",
+  childrens_theatre: 'TR ACT',
 }
 
 export const CONTRACT_TYPES = ['equity_itc', 'sdc', 'non_union'] as const
@@ -156,11 +160,16 @@ export function datesInOrder<T extends Record<string, unknown>>(
   }
 }
 
+/**
+ * A season's own dates are optional: the app shows a season's span from its
+ * productions (first rehearsal to closing), and only falls back to these for a
+ * season with no dated productions yet.
+ */
 export const seasonFields = z.object({
   name: trimmed(120),
   program: z.enum(PROGRAMS),
-  startsOn: isoDate,
-  endsOn: isoDate,
+  startsOn: optionalDate,
+  endsOn: optionalDate,
 })
 export const createSeasonInput = seasonFields
   .extend({ program: seasonFields.shape.program.default('main_stage') })

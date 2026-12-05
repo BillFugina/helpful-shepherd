@@ -45,6 +45,12 @@ export function formatDate(iso: string | null | undefined): string {
   })
 }
 
+/** A season's span ("Feb 12, 2027 to Oct 24, 2027"), or nothing when it has no dates yet. */
+export function seasonDates(first: string | null | undefined, last: string | null | undefined): string | null {
+  if (!first) return null
+  return last && last !== first ? `${formatDate(first)} to ${formatDate(last)}` : formatDate(first)
+}
+
 export function displayName(p: { legalName?: string | null; preferredName?: string | null }): string {
   if (!p.legalName) return '(name hidden)'
   return p.preferredName && !p.legalName.startsWith(p.preferredName)

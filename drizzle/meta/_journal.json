@@ -106,6 +106,13 @@
       "when": 1796328000000,
       "tag": "0014_retention_default",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796498347601,
+      "tag": "0015_season_dates_optional",
+      "breakpoints": true
     }
   ]
 }

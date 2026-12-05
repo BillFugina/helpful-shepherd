@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server'
-import { and, asc, count, desc, eq, gte, inArray, sql } from 'drizzle-orm'
+import { and, asc, count, eq, gte, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { filterRecord, levelAtLeast, levelFor } from '../../shared/access.js'
 import {
@@ -25,25 +25,50 @@ async function seasonOrThrow(db: Db, id: string) {
   return row
 }
 
+/**
+ * The dates a season covers: its productions' first and last dates when they
+ * have any, otherwise the season's own optional dates.
+ */
+export function seasonSpan(
+  row: { startsOn: string | null; endsOn: string | null },
+  fromProductions?: { firstDate: string | null; lastDate: string | null },
+): { firstDate: string | null; lastDate: string | null } {
+  if (fromProductions?.firstDate) return { firstDate: fromProductions.firstDate, lastDate: fromProductions.lastDate }
+  return { firstDate: row.startsOn, lastDate: row.endsOn }
+}
+
 export const seasonsRouter = router({
   list: staffProcedure.query(async ({ ctx }) => {
     requireView(ctx.grants, 'general')
-    const rows = await ctx.db.select().from(season).orderBy(desc(season.startsOn))
+    const rows = await ctx.db.select().from(season)
     const counts = await ctx.db
       .select({
         seasonId: production.seasonId,
         productions: count(sql`distinct ${production.id}`),
         people: count(engagement.id),
+        // The season's span, from its productions' own dates.
+        firstDate: sql<
+          string | null
+        >`min(least(${production.rehearsalStart}, ${production.techStart}, ${production.opening}, ${production.closing}))::text`,
+        lastDate: sql<
+          string | null
+        >`max(greatest(${production.rehearsalStart}, ${production.techStart}, ${production.opening}, ${production.closing}))::text`,
       })
       .from(production)
       .leftJoin(engagement, eq(engagement.productionId, production.id))
       .groupBy(production.seasonId)
     const bySeason = new Map(counts.map((c) => [c.seasonId, c]))
-    return rows.map((row) => ({
-      ...filterRecord(seasonRecord(row), SEASON_FIELDS, ctx.grants),
-      productionCount: bySeason.get(row.id)?.productions ?? 0,
-      engagementCount: bySeason.get(row.id)?.people ?? 0,
-    }))
+    const listed = rows.map((row) => {
+      const c = bySeason.get(row.id)
+      return {
+        ...filterRecord(seasonRecord(row), SEASON_FIELDS, ctx.grants),
+        ...seasonSpan(row, c),
+        productionCount: c?.productions ?? 0,
+        engagementCount: c?.people ?? 0,
+      }
+    })
+    // Newest first; a season with no dates at all goes last.
+    return listed.sort((a, b) => (b.firstDate ?? '').localeCompare(a.firstDate ?? ''))
   }),
 
   create: staffProcedure.input(createSeasonInput).mutation(async ({ ctx, input }) => {
@@ -123,8 +148,19 @@ export const seasonsRouter = router({
     const conflictsBy = new Map(conflictCounts.map((c) => [c.engagementId, c.n]))
     const seesContact = levelAtLeast(levelFor(ctx.grants, 'contact'), 'view')
 
+    const dated = productions.flatMap((p) =>
+      [p.rehearsalStart, p.techStart, p.opening, p.closing].filter((d): d is string => !!d),
+    )
     return {
-      season: filterRecord(seasonRecord(s), SEASON_FIELDS, ctx.grants),
+      season: {
+        ...filterRecord(seasonRecord(s), SEASON_FIELDS, ctx.grants),
+        ...seasonSpan(
+          s,
+          dated.length
+            ? { firstDate: dated.reduce((a, b) => (a < b ? a : b)), lastDate: dated.reduce((a, b) => (a > b ? a : b)) }
+            : undefined,
+        ),
+      },
       productions: productions.map((p) => ({
         ...filterRecord(productionRecord(p), PRODUCTION_FIELDS, ctx.grants),
         engagements: rows
@@ -149,7 +185,13 @@ export const productionsRouter = router({
       .select({ production, seasonName: season.name, seasonStartsOn: season.startsOn })
       .from(production)
       .innerJoin(season, eq(season.id, production.seasonId))
-      .orderBy(desc(season.startsOn), sql`${production.rehearsalStart} asc nulls last`, asc(production.title))
+      .orderBy(
+        // Newest season first, by its earliest production date (as seasons.list does), else its stored start.
+        sql`coalesce((select min(least(p2.rehearsal_start, p2.tech_start, p2.opening, p2.closing)) from production p2 where p2.season_id = ${season.id}), ${season.startsOn}) desc nulls last`,
+        asc(season.name),
+        sql`${production.rehearsalStart} asc nulls last`,
+        asc(production.title),
+      )
     return rows.map((r) => ({
       ...filterRecord(productionRecord(r.production), PRODUCTION_FIELDS, ctx.grants),
       seasonName: r.seasonName,

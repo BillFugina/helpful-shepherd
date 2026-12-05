@@ -425,8 +425,9 @@ export const season = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull(),
     program: program('program').notNull().default('main_stage'),
-    startsOn: date('starts_on', { mode: 'string' }).notNull(),
-    endsOn: date('ends_on', { mode: 'string' }).notNull(),
+    // Optional: a season's span comes from its productions when they have dates.
+    startsOn: date('starts_on', { mode: 'string' }),
+    endsOn: date('ends_on', { mode: 'string' }),
     isDemo: boolean('is_demo').notNull().default(false),
     ...timestamps,
   },
