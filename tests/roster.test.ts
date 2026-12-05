@@ -7,6 +7,7 @@ import { appRouter } from '../server/routers/index.js'
 import { ensureDefaultGrants, reseedDemo } from '../server/seed.js'
 import { createCallerFactory, type SessionUser } from '../server/trpc.js'
 import type { Role } from '../shared/access.js'
+import { clockLabel } from '../shared/time.js'
 
 const createCaller = createCallerFactory(appRouter)
 
@@ -126,6 +127,44 @@ describe.skipIf(!url)('roster against Postgres', () => {
     expect(listed).toMatchObject({ firstDate: '2031-09-01', lastDate: '2031-10-05' })
     const dash = await asCm().seasons.dashboard({ id: s.id })
     expect(dash.season).toMatchObject({ firstDate: '2031-09-01', lastDate: '2031-10-05' })
+  })
+
+  it('a production keeps its rehearsal start time and a list of performances, and a save replaces the list', async () => {
+    const s = await asCm().seasons.create({ name: `Performances ${tag}`, program: 'main_stage' })
+    seasons.push(s.id)
+    const p = await asCm().productions.create({
+      seasonId: s.id,
+      title: `Performance show ${tag}`,
+      rehearsalStart: '2031-11-02',
+      rehearsalStartTime: '10:00',
+      performances: [
+        { performsOn: '2031-12-04', startsAt: '19:30', note: 'Opening night' },
+        { performsOn: '2031-12-05', startsAt: '19:30' },
+        { performsOn: '2031-12-06', startsAt: '14:00' },
+      ],
+    })
+    let got = await asCm().productions.get({ id: p.id })
+    expect(got.rehearsalStartTime).toBe('10:00')
+    expect(got.performances.map((x) => [x.performsOn, x.startsAt, x.note])).toEqual([
+      ['2031-12-04', '19:30', 'Opening night'],
+      ['2031-12-05', '19:30', null],
+      ['2031-12-06', '14:00', null],
+    ])
+
+    // A save that changes only the list replaces it, and leaves the other fields alone.
+    await asCm().productions.update({ id: p.id, performances: [{ performsOn: '2031-12-07', startsAt: '14:00' }] })
+    got = await asCm().productions.get({ id: p.id })
+    expect(got.rehearsalStartTime).toBe('10:00')
+    expect(got.performances.map((x) => [x.performsOn, x.startsAt])).toEqual([['2031-12-07', '14:00']])
+    const dash = await asCm().seasons.dashboard({ id: s.id })
+    expect(dash.productions.find((x) => x.id === p.id)?.performances).toHaveLength(1)
+
+    await expect(
+      asCm().productions.update({ id: p.id, performances: [{ performsOn: '2031-12-07', startsAt: '7:30 PM' }] }),
+    ).rejects.toThrow()
+    expect(clockLabel('19:30:00')).toBe('7:30 PM')
+    expect(clockLabel('00:05')).toBe('12:05 AM')
+    expect(clockLabel('12:00')).toBe('12:00 PM')
   })
 
   let engagementId = ''

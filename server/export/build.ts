@@ -55,6 +55,7 @@ import {
   reminderSettings,
   rentalCar,
   roleGrant,
+  scheduledPerformance,
   season,
   user,
   userRole,
@@ -127,6 +128,14 @@ const times = (group: ExportGroup) => ({ createdAt: group, updatedAt: group }) a
 export const EXPORT_FIELDS = {
   seasons: { ...SEASON_FIELDS, isDemo: 'general', ...times('general') },
   productions: { ...PRODUCTION_FIELDS, isDemo: 'general', ...times('general') },
+  performances: {
+    id: 'id',
+    productionId: 'id',
+    performsOn: 'general',
+    startsAt: 'general',
+    note: 'general',
+    ...times('general'),
+  },
   people: { ...PERSON_FIELDS, isDemo: 'general', ...times('general') },
   agents: { ...AGENT_FIELDS, isDemo: 'contact', ...times('contact') },
   engagements: { ...ENGAGEMENT_FIELDS, isDemo: 'general', ...times('general') },
@@ -286,6 +295,14 @@ export async function buildExport(db: Db, opts: ExportOptions): Promise<ExportRe
     async (tx) => ({
       seasons: await tx.select().from(season).orderBy(asc(season.startsOn), asc(season.id)),
       productions: await tx.select().from(production).orderBy(asc(production.rehearsalStart), asc(production.id)),
+      performances: await tx
+        .select()
+        .from(scheduledPerformance)
+        .orderBy(
+          asc(scheduledPerformance.productionId),
+          asc(scheduledPerformance.performsOn),
+          asc(scheduledPerformance.startsAt),
+        ),
       people: await tx.select().from(person).orderBy(asc(person.legalName), asc(person.id)),
       agents: await tx.select().from(agent).orderBy(asc(agent.name), asc(agent.id)),
       engagements: await tx.select().from(engagement).orderBy(asc(engagement.createdAt), asc(engagement.id)),
@@ -420,6 +437,7 @@ export async function buildExport(db: Db, opts: ExportOptions): Promise<ExportRe
   const sources: Record<ExportTableName, Row[]> = {
     seasons: raw.seasons,
     productions: raw.productions,
+    performances: raw.performances,
     people,
     agents: raw.agents,
     engagements: raw.engagements,

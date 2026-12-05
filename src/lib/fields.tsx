@@ -85,7 +85,7 @@ export function TextInput({
 }: {
   field: AnyFieldApi
   label: string
-  type?: 'text' | 'email' | 'tel' | 'date' | 'number'
+  type?: 'text' | 'email' | 'tel' | 'date' | 'time' | 'number'
   hint?: string
 } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onChange'>) {
   return (

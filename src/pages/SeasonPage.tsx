@@ -12,7 +12,8 @@ import {
 import { parseMoney } from '../../shared/import'
 import { required } from '../components/TermsFields'
 import { errorText } from '../lib/errors'
-import { displayName, formatDate, moneyValidator, seasonDates, TextArea, TextInput, useCan } from '../lib/fields'
+import { clockLabel, clockValue } from '../../shared/time'
+import { displayName, formatDate, moneyValidator, seasonDates, TextInput, useCan } from '../lib/fields'
 import { useTRPC } from '../lib/trpc'
 import type { Outputs } from '../lib/types'
 
@@ -77,10 +78,11 @@ function ProductionCard({ seasonId, production: p }: { seasonId: string; product
         <div>
           <h2>{p.title}</h2>
           <p className="muted small">
-            Rehearsal {formatDate(p.rehearsalStart)} · Tech {formatDate(p.techStart)} · Opens {formatDate(p.opening)} ·
-            Closes {formatDate(p.closing)}
+            Rehearsal {formatDate(p.rehearsalStart)}
+            {p.rehearsalStartTime ? `, ${clockLabel(p.rehearsalStartTime)}` : ''} · Tech {formatDate(p.techStart)} ·
+            Opens {formatDate(p.opening)} · Closes {formatDate(p.closing)}
           </p>
-          {p.performanceSchedule ? <p className="muted small">{p.performanceSchedule}</p> : null}
+          <PerformanceSummary performances={p.performances} />
         </div>
         {can('general', 'edit') ? (
           <div className="actions">
@@ -216,6 +218,141 @@ export function StatusCell({
 const wholeNumber = ({ value }: { value: string }) =>
   !value.trim() || /^[1-9]\d*$/.test(value.trim()) ? undefined : 'Enter a whole number'
 
+type PerformanceDraft = { key: number; performsOn: string; startsAt: string; note: string }
+
+/** "13 performances, Jan 30, 2027 to Feb 14, 2027", with the list behind a toggle. */
+function PerformanceSummary({ performances }: { performances: ProductionRow['performances'] }) {
+  if (!performances.length) return <p className="muted small">No performances scheduled yet.</p>
+  const first = performances[0]!
+  const last = performances[performances.length - 1]!
+  return (
+    <details className="small">
+      <summary className="muted">
+        {performances.length} {performances.length === 1 ? 'performance' : 'performances'},{' '}
+        {first.performsOn === last.performsOn
+          ? formatDate(first.performsOn)
+          : `${formatDate(first.performsOn)} to ${formatDate(last.performsOn)}`}
+      </summary>
+      <ul className="plain">
+        {performances.map((x) => (
+          <li key={x.id}>
+            {weekday(x.performsOn)} {formatDate(x.performsOn)}, {clockLabel(x.startsAt)}
+            {x.note ? <span className="muted"> · {x.note}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+function weekday(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })
+}
+
+function nextDay(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y!, m! - 1, d! + 1)).toISOString().slice(0, 10)
+}
+
+/** The list of performances: a date, a curtain time and an optional note on each row. */
+function PerformancesEditor({
+  rows,
+  onChange,
+  showErrors,
+}: {
+  rows: PerformanceDraft[]
+  onChange: (rows: PerformanceDraft[]) => void
+  showErrors: boolean
+}) {
+  const nextKey = () => Math.max(0, ...rows.map((r) => r.key)) + 1
+  const add = () => {
+    const last = rows[rows.length - 1]
+    onChange([
+      ...rows,
+      {
+        key: nextKey(),
+        performsOn: last?.performsOn ? nextDay(last.performsOn) : '',
+        startsAt: last?.startsAt ?? '19:30',
+        note: '',
+      },
+    ])
+  }
+  const set = (key: number, patch: Partial<PerformanceDraft>) =>
+    onChange(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  return (
+    <fieldset className="span-all">
+      <legend>Scheduled performances</legend>
+      {rows.length ? (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Time</th>
+                <th>Note (optional)</th>
+                <th>
+                  <span className="sr-only">Remove</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={r.key}>
+                  <td>
+                    <input
+                      type="date"
+                      aria-label={`Performance ${i + 1} date`}
+                      value={r.performsOn}
+                      required
+                      onChange={(e) => set(r.key, { performsOn: e.target.value })}
+                    />
+                    {showErrors && !r.performsOn ? <span className="error small">Pick a date</span> : null}
+                  </td>
+                  <td>
+                    <input
+                      type="time"
+                      aria-label={`Performance ${i + 1} time`}
+                      value={r.startsAt}
+                      required
+                      onChange={(e) => set(r.key, { startsAt: e.target.value })}
+                    />
+                    {showErrors && !r.startsAt ? <span className="error small">Pick a time</span> : null}
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      aria-label={`Performance ${i + 1} note`}
+                      value={r.note}
+                      maxLength={200}
+                      placeholder="e.g. Preview, Press opening"
+                      onChange={(e) => set(r.key, { note: e.target.value })}
+                    />
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => onChange(rows.filter((x) => x.key !== r.key))}
+                    >
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted small">None yet.</p>
+      )}
+      <button type="button" className="secondary" onClick={add}>
+        Add performance
+      </button>
+    </fieldset>
+  )
+}
+
 function ProductionForm({
   seasonId,
   production,
@@ -233,35 +370,47 @@ function ProductionForm({
   const orNull = (v: string) => (v.trim() ? v : null)
   const num = (v: number | null | undefined) => (v == null ? '' : String(v))
   const intOrNull = (v: string) => (v.trim() ? Number(v) : null)
+  const [performances, setPerformances] = useState<PerformanceDraft[]>(() =>
+    (production?.performances ?? []).map((x, i) => ({
+      key: i + 1,
+      performsOn: x.performsOn,
+      startsAt: clockValue(x.startsAt),
+      note: x.note ?? '',
+    })),
+  )
+  const [showErrors, setShowErrors] = useState(false)
   const form = useForm({
     defaultValues: {
       title: blank(production?.title),
       rehearsalStart: blank(production?.rehearsalStart),
+      rehearsalStartTime: clockValue(production?.rehearsalStartTime),
       techStart: blank(production?.techStart),
       opening: blank(production?.opening),
       closing: blank(production?.closing),
-      performanceSchedule: blank(production?.performanceSchedule),
       venueName: blank(production?.venueName),
       venueCapacity: num(production?.venueCapacity),
       topTicket: production?.topTicketCents == null ? '' : String(production.topTicketCents / 100),
-      scheduledPerformances: num(production?.scheduledPerformances),
       rehearsalLocation: blank(production?.rehearsalLocation),
-      rehearsalCallTime: blank(production?.rehearsalCallTime),
     },
     onSubmit: async ({ value }) => {
+      if (performances.some((x) => !x.performsOn || !x.startsAt)) {
+        setShowErrors(true)
+        return
+      }
       const fields = {
         title: value.title,
         rehearsalStart: orNull(value.rehearsalStart),
+        rehearsalStartTime: value.rehearsalStart && value.rehearsalStartTime ? value.rehearsalStartTime : null,
         techStart: orNull(value.techStart),
         opening: orNull(value.opening),
         closing: orNull(value.closing),
-        performanceSchedule: orNull(value.performanceSchedule),
         venueName: orNull(value.venueName),
         venueCapacity: intOrNull(value.venueCapacity),
         topTicketCents: value.topTicket.trim() ? (parseMoney(value.topTicket) ?? null) : null,
-        scheduledPerformances: intOrNull(value.scheduledPerformances),
         rehearsalLocation: orNull(value.rehearsalLocation),
-        rehearsalCallTime: orNull(value.rehearsalCallTime),
+        performances: [...performances]
+          .sort((a, b) => (a.performsOn + a.startsAt).localeCompare(b.performsOn + b.startsAt))
+          .map((x) => ({ performsOn: x.performsOn, startsAt: x.startsAt, note: orNull(x.note) })),
       }
       if (production) await update.mutateAsync({ id: production.id, ...fields })
       else await create.mutateAsync({ seasonId, ...fields })
@@ -287,13 +436,12 @@ function ProductionForm({
         <form.Field name="rehearsalStart">
           {(f) => <TextInput field={f} type="date" label="Rehearsal starts" />}
         </form.Field>
+        <form.Field name="rehearsalStartTime">
+          {(f) => <TextInput field={f} type="time" label="Rehearsal start time" />}
+        </form.Field>
         <form.Field name="techStart">{(f) => <TextInput field={f} type="date" label="Tech starts" />}</form.Field>
         <form.Field name="opening">{(f) => <TextInput field={f} type="date" label="Opening" />}</form.Field>
         <form.Field name="closing">{(f) => <TextInput field={f} type="date" label="Closing" />}</form.Field>
-        <form.Field name="performanceSchedule">{(f) => <TextArea field={f} label="Performance schedule" />}</form.Field>
-      </div>
-      <h3>For the contracts</h3>
-      <div className="grid">
         <form.Field name="venueName">{(f) => <TextInput field={f} label="Venue" />}</form.Field>
         <form.Field name="venueCapacity" validators={{ onChange: wholeNumber }}>
           {(f) => <TextInput field={f} label="Seats" inputMode="numeric" />}
@@ -301,15 +449,10 @@ function ProductionForm({
         <form.Field name="topTicket" validators={{ onChange: moneyValidator }}>
           {(f) => <TextInput field={f} label="Top ticket price ($)" inputMode="decimal" />}
         </form.Field>
-        <form.Field name="scheduledPerformances" validators={{ onChange: wholeNumber }}>
-          {(f) => <TextInput field={f} label="Scheduled performances" inputMode="numeric" />}
-        </form.Field>
         <form.Field name="rehearsalLocation">
           {(f) => <TextInput field={f} label="First rehearsal location" />}
         </form.Field>
-        <form.Field name="rehearsalCallTime">
-          {(f) => <TextInput field={f} label="First call time" placeholder="e.g. 10:00 AM" />}
-        </form.Field>
+        <PerformancesEditor rows={performances} onChange={setPerformances} showErrors={showErrors} />
       </div>
       <div className="actions">
         <button type="submit" disabled={busy}>

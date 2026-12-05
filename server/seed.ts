@@ -7,7 +7,7 @@ import { DEFAULT_REQUIREMENTS, type DocumentStatus, type DocumentType } from '..
 import type { ContractType } from '../shared/roster.js'
 import { makeStandInForm } from './contracts/pdf.js'
 import { loadOrganization, valuesToFreeze } from './contracts/service.js'
-import { airportTz, THEATRE_AIRPORT, THEATRE_TZ, zonedToUtc } from '../shared/time.js'
+import { airportTz, clockLabel, THEATRE_AIRPORT, THEATRE_TZ, zonedToUtc } from '../shared/time.js'
 import { encryptOptional } from './crypto/fields.js'
 import { DEMO_ORGANIZATION } from './demo/organization.js'
 import type { Db } from './db/client.js'
@@ -29,6 +29,7 @@ import {
   production,
   rentalCar,
   roleGrant,
+  scheduledPerformance,
   season,
   user,
   userRole,
@@ -124,7 +125,29 @@ export const DEMO_AGENTS = [
   { name: 'Dev Anand-Rossi', agency: 'Example Talent Group', phone: '212-555-0184' },
 ] as const
 
-const SCHEDULE = 'Wed to Sat 7:30 PM, Sun 2:00 PM. Added Sat matinee closing week.'
+/**
+ * A demo run's performances: Wednesday to Saturday at 7:30 PM and Sunday at
+ * 2:00 PM from opening to closing, plus a Saturday matinee in closing week.
+ */
+export function demoPerformances(
+  opening: string,
+  closing: string,
+): { performsOn: string; startsAt: string; note: string | null }[] {
+  const out: { performsOn: string; startsAt: string; note: string | null }[] = []
+  for (let day = opening; day <= closing; day = addDays(day, 1)) {
+    const weekday = new Date(`${day}T00:00:00Z`).getUTCDay()
+    const closingWeek = addDays(day, 7) > closing
+    if (day === opening) out.push({ performsOn: day, startsAt: '19:30', note: 'Opening night (demo)' })
+    else if (weekday === 0)
+      out.push({ performsOn: day, startsAt: '14:00', note: day === closing ? 'Closing (demo)' : null })
+    else if (weekday >= 3) {
+      if (weekday === 6 && closingWeek)
+        out.push({ performsOn: day, startsAt: '14:00', note: 'Added matinee, closing week (demo)' })
+      out.push({ performsOn: day, startsAt: '19:30', note: null })
+    }
+  }
+  return out
+}
 
 /** Invented titles, so the demo never looks like a real season's casting. */
 export const DEMO_PRODUCTIONS = [
@@ -212,9 +235,8 @@ const DEMO_VENUE = {
   venueName: 'Main Stage (demo)',
   venueCapacity: 280,
   topTicketCents: 6500,
-  scheduledPerformances: 20,
   rehearsalLocation: 'Rehearsal Hall (demo), 100 Example Street, Raleigh',
-  rehearsalCallTime: '10:00 AM',
+  rehearsalStartTime: '10:00',
 }
 
 /** SDC directors and choreographers are paid a flat fee, in dollars. */
@@ -450,11 +472,18 @@ export async function reseedDemo(db: Db, key?: Buffer): Promise<DemoCounts> {
           ...p,
           ...DEMO_VENUE,
           seasonId: s!.id,
-          performanceSchedule: SCHEDULE,
           isDemo: true,
         })),
       )
       .returning({ id: production.id })
+    await tx.insert(scheduledPerformance).values(
+      productions.flatMap((prod, k) =>
+        demoPerformances(DEMO_PRODUCTIONS[k]!.opening, DEMO_PRODUCTIONS[k]!.closing).map((p) => ({
+          ...p,
+          productionId: prod.id,
+        })),
+      ),
+    )
 
     // 25 deals for 20 people: production k takes people 4k..4k+4, so the
     // fifth person of each production comes back for the next one.
@@ -776,9 +805,9 @@ async function seedContracts(
         venueName: prod.venueName,
         venueCapacity: prod.venueCapacity,
         topTicketCents: prod.topTicketCents,
-        scheduledPerformances: prod.scheduledPerformances,
+        scheduledPerformances: demoPerformances(prod.opening, prod.closing).length,
         rehearsalLocation: prod.rehearsalLocation,
-        rehearsalCallTime: prod.rehearsalCallTime,
+        rehearsalCallTime: clockLabel(prod.rehearsalStartTime),
       },
       season: { name: demo.seasonName },
     }

@@ -8,12 +8,14 @@ import {
   createSeasonInput,
   ENGAGEMENT_FIELDS,
   PRODUCTION_FIELDS,
+  PRODUCTION_WRITE_FIELDS,
   SEASON_FIELDS,
+  type PerformanceInput,
   updateProductionInput,
   updateSeasonInput,
 } from '../../shared/roster.js'
 import type { Db } from '../db/client.js'
-import { agent, conflict, engagement, person, production, season } from '../db/schema.js'
+import { agent, conflict, engagement, person, production, scheduledPerformance, season } from '../db/schema.js'
 import { conflictRecord, engagementRecord, productionRecord, seasonRecord } from '../roster/records.js'
 import { router, staffProcedure } from '../trpc.js'
 import { auditChange, friendly, groupsOf, requireEdit, requireView, writtenKeys } from '../writes.js'
@@ -35,6 +37,40 @@ export function seasonSpan(
 ): { firstDate: string | null; lastDate: string | null } {
   if (fromProductions?.firstDate) return { firstDate: fromProductions.firstDate, lastDate: fromProductions.lastDate }
   return { firstDate: row.startsOn, lastDate: row.endsOn }
+}
+
+/** A saved performance as the client sees it, times as "19:30". */
+export interface PerformanceRow {
+  id: string
+  performsOn: string
+  startsAt: string
+  note: string | null
+}
+
+/** Each production's performances in order, keyed by production id. */
+async function performancesFor(db: Db, productionIds: string[]): Promise<Map<string, PerformanceRow[]>> {
+  const out = new Map<string, PerformanceRow[]>()
+  if (!productionIds.length) return out
+  const rows = await db
+    .select()
+    .from(scheduledPerformance)
+    .where(inArray(scheduledPerformance.productionId, productionIds))
+    .orderBy(asc(scheduledPerformance.performsOn), asc(scheduledPerformance.startsAt))
+  for (const r of rows) {
+    const list = out.get(r.productionId) ?? []
+    list.push({ id: r.id, performsOn: r.performsOn, startsAt: r.startsAt.slice(0, 5), note: r.note })
+    out.set(r.productionId, list)
+  }
+  return out
+}
+
+/** Replaces a production's performances with this list. */
+async function replacePerformances(db: Db, productionId: string, list: PerformanceInput[]): Promise<void> {
+  await db.delete(scheduledPerformance).where(eq(scheduledPerformance.productionId, productionId))
+  if (list.length)
+    await db
+      .insert(scheduledPerformance)
+      .values(list.map((p) => ({ productionId, performsOn: p.performsOn, startsAt: p.startsAt, note: p.note ?? null })))
 }
 
 export const seasonsRouter = router({
@@ -147,6 +183,7 @@ export const seasonsRouter = router({
       : []
     const conflictsBy = new Map(conflictCounts.map((c) => [c.engagementId, c.n]))
     const seesContact = levelAtLeast(levelFor(ctx.grants, 'contact'), 'view')
+    const performances = await performancesFor(ctx.db, productionIds)
 
     const dated = productions.flatMap((p) =>
       [p.rehearsalStart, p.techStart, p.opening, p.closing].filter((d): d is string => !!d),
@@ -163,6 +200,7 @@ export const seasonsRouter = router({
       },
       productions: productions.map((p) => ({
         ...filterRecord(productionRecord(p), PRODUCTION_FIELDS, ctx.grants),
+        performances: performances.get(p.id) ?? [],
         engagements: rows
           .filter((r) => r.engagement.productionId === p.id)
           .map((r) => ({
@@ -235,25 +273,29 @@ export const productionsRouter = router({
       .where(eq(production.id, input.id))
       .limit(1)
     if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'That production no longer exists.' })
+    const performances = await performancesFor(ctx.db, [row.production.id])
     return {
       ...filterRecord(productionRecord(row.production), PRODUCTION_FIELDS, ctx.grants),
+      performances: performances.get(row.production.id) ?? [],
       seasonName: row.seasonName,
     }
   }),
 
   create: staffProcedure.input(createProductionInput).mutation(async ({ ctx, input }) => {
-    const keys = writtenKeys(input, PRODUCTION_FIELDS)
-    requireEdit(ctx.grants, groupsOf(keys, PRODUCTION_FIELDS))
+    const keys = writtenKeys(input, PRODUCTION_WRITE_FIELDS)
+    requireEdit(ctx.grants, groupsOf(keys, PRODUCTION_WRITE_FIELDS))
+    const { performances, ...columns } = input
     const created = await friendly(() =>
       ctx.db.transaction(async (tx) => {
         await seasonOrThrow(tx, input.seasonId)
-        const [row] = await tx.insert(production).values(input).returning({ id: production.id })
+        const [row] = await tx.insert(production).values(columns).returning({ id: production.id })
+        if (performances) await replacePerformances(tx, row!.id, performances)
         await auditChange(tx, ctx.user, {
           action: 'create',
           recordType: 'production',
           recordId: row!.id,
           keys,
-          fields: PRODUCTION_FIELDS,
+          fields: PRODUCTION_WRITE_FIELDS,
           detail: { seasonId: input.seasonId },
         })
         return { id: row!.id }
@@ -264,24 +306,26 @@ export const productionsRouter = router({
   }),
 
   update: staffProcedure.input(updateProductionInput).mutation(async ({ ctx, input }) => {
-    const { id, ...changes } = input
-    const keys = writtenKeys(changes, PRODUCTION_FIELDS)
-    requireEdit(ctx.grants, groupsOf(keys, PRODUCTION_FIELDS))
+    const { id, performances, ...changes } = input
+    const keys = writtenKeys({ ...changes, performances }, PRODUCTION_WRITE_FIELDS)
+    requireEdit(ctx.grants, groupsOf(keys, PRODUCTION_WRITE_FIELDS))
     if (!keys.length) return { id }
     const saved = await friendly(() =>
       ctx.db.transaction(async (tx) => {
+        // updated_at is set explicitly so a save that only changes the performances still has a column to set.
         const [updated] = await tx
           .update(production)
-          .set(changes)
+          .set({ ...changes, updatedAt: new Date() })
           .where(eq(production.id, id))
           .returning({ id: production.id })
         if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'That production no longer exists.' })
+        if (performances) await replacePerformances(tx, id, performances)
         await auditChange(tx, ctx.user, {
           action: 'update',
           recordType: 'production',
           recordId: id,
           keys,
-          fields: PRODUCTION_FIELDS,
+          fields: PRODUCTION_WRITE_FIELDS,
         })
         return { id }
       }),

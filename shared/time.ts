@@ -191,3 +191,18 @@ export function airportTz(code: string): string {
   if (!isKnownAirport(code)) throw new Error(`Unknown airport ${code}`)
   return AIRPORTS[code].tz
 }
+
+/** A database or time-input clock time ("19:30" or "19:30:00") as the 24-hour "19:30" a time input takes. */
+export function clockValue(value: string | null | undefined): string {
+  return value ? value.slice(0, 5) : ''
+}
+
+/** A clock time ("19:30" or "19:30:00") as people write it: "7:30 PM". */
+export function clockLabel(value: string | null | undefined): string {
+  if (!value) return ''
+  const [h, m] = value.split(':').map(Number)
+  if (h === undefined || m === undefined || Number.isNaN(h) || Number.isNaN(m)) return value
+  const suffix = h < 12 ? 'AM' : 'PM'
+  const hour = h % 12 === 0 ? 12 : h % 12
+  return `${hour}:${String(m).padStart(2, '0')} ${suffix}`
+}
