@@ -217,9 +217,14 @@ describe.skipIf(!url)('contracts against Postgres', () => {
       venueName: 'Main Stage',
       venueCapacity: 280,
       topTicketCents: 6500,
-      scheduledPerformances: 20,
+      // 20 performances, March 1 to 20: the forms print the count.
+      performances: Array.from({ length: 20 }, (_, i) => ({
+        performsOn: `2031-03-${String(i + 1).padStart(2, '0')}`,
+        startsAt: '19:30',
+      })),
       rehearsalLocation: 'Rehearsal Hall',
-      rehearsalCallTime: '10:00 AM',
+      // The forms print it as the first call time, "10:00 AM".
+      rehearsalStartTime: '10:00',
     })
     productionId = p.id
     const actor = await asCm().engagements.quickCreate({
