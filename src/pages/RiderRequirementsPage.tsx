@@ -40,11 +40,11 @@ export function RiderRequirementsPage() {
   const { riders, claudeReady } = checklists.data
   const waiting = riders.some((r) => r.checklistStatus === 'waiting')
 
-  async function onReadAgain(id: string, ticked: boolean) {
-    if (ticked && !window.confirm(READ_AGAIN_WARNING)) return
+  async function onReadAgain(rider: { id: string; items: Item[] }) {
+    if (rider.items.some((i) => i.done) && !window.confirm(READ_AGAIN_WARNING)) return
     setError(null)
     try {
-      await readAgain.mutateAsync({ id })
+      await readAgain.mutateAsync({ id: rider.id })
     } catch (e) {
       setError(errorText(e))
     }
@@ -75,11 +75,7 @@ export function RiderRequirementsPage() {
               <div className="muted small">{riderLine(r)}</div>
             </div>
             {edit && r.hasFile && r.checklistStatus !== 'waiting' ? (
-              <button
-                type="button"
-                disabled={readAgain.isPending}
-                onClick={() => void onReadAgain(r.id, r.items.some((i) => i.done))}
-              >
+              <button type="button" disabled={readAgain.isPending} onClick={() => void onReadAgain(r)}>
                 Read again
               </button>
             ) : null}
