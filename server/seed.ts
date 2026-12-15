@@ -8,7 +8,7 @@ import type { ContractType } from '../shared/roster.js'
 import { makeStandInForm } from './contracts/pdf.js'
 import { loadOrganization, valuesToFreeze } from './contracts/service.js'
 import { airportTz, clockLabel, THEATRE_AIRPORT, THEATRE_TZ, zonedToUtc } from '../shared/time.js'
-import { encryptOptional } from './crypto/fields.js'
+import { encryptField, encryptOptional, fieldKey } from './crypto/fields.js'
 import { DEMO_ORGANIZATION } from './demo/organization.js'
 import type { Db } from './db/client.js'
 import {
@@ -29,6 +29,8 @@ import {
   person,
   production,
   rentalCar,
+  rider,
+  riderItem,
   roleGrant,
   scheduledPerformance,
   season,
@@ -36,6 +38,8 @@ import {
   userRole,
 } from './db/schema.js'
 import { PERSON_STORAGE } from './registry/person.js'
+import { RIDER_FILE_NAME_AAD } from './documents/service.js'
+import { RIDER_ITEM_AAD } from './riders/read.js'
 
 export { DEMO_ORGANIZATION }
 
@@ -601,6 +605,9 @@ export async function reseedDemo(db: Db, key?: Buffer): Promise<DemoCounts> {
         slot: i % SLOTS.length,
       })),
     )
+    // A made-up rider with its checklist already read, so the Rider
+    // requirements page has something to show. It keeps no file.
+    await seedRider(tx, engagements[2]!.id, key ?? fieldKey())
 
     // Travel, cars and housing for everyone the theater brings in.
     const units = await tx
@@ -709,6 +716,44 @@ const SIGNED_MIX: DocumentStatus[] = ['accepted', 'sent_to_finance', 'received',
  * only: the demo never holds a file (downloading one gives a SAMPLE page),
  * and any file at all closes the guest demo.
  */
+/** A made-up rider for a demo Lead: everything in it is invented. */
+const DEMO_RIDER_ITEMS = [
+  { section: 'Dressing room', text: 'Private dressing room with a full-length mirror and a lockable door' },
+  { section: 'Dressing room', text: 'Clothing rack with 10 hangers and a steamer' },
+  { section: 'Hospitality', text: 'Six bottles of room-temperature still water' },
+  { section: 'Hospitality', text: 'Hot water kettle with honey, lemon and caffeine-free tea' },
+  { section: 'Hospitality', text: 'Fresh fruit and a vegetarian hot meal two hours before the show' },
+  { section: 'Technical', text: 'One wireless handheld microphone plus a wired spare' },
+  { section: 'Technical', text: 'Two floor monitors downstage' },
+  { section: 'Transport', text: 'Ground transport from the hotel to the theatre on show days' },
+  { section: 'Tickets', text: 'Four house seats for each performance' },
+] as const
+
+async function seedRider(tx: Db, engagementId: string, key: Buffer): Promise<void> {
+  const [row] = await tx
+    .insert(rider)
+    .values({
+      engagementId,
+      data: null,
+      fileNameEnc: encryptField('Demo rider (made up).pdf', RIDER_FILE_NAME_AAD, key),
+      mime: 'application/pdf',
+      bytes: 0,
+      checklistStatus: 'ready',
+      checklistAt: new Date(),
+      isDemo: true,
+    })
+    .returning({ id: rider.id })
+  await tx.insert(riderItem).values(
+    DEMO_RIDER_ITEMS.map((item, position) => ({
+      riderId: row!.id,
+      position,
+      contentEnc: encryptField(JSON.stringify(item), RIDER_ITEM_AAD, key),
+      done: position < 3,
+      doneAt: position < 3 ? new Date() : null,
+    })),
+  )
+}
+
 async function seedDocuments(
   tx: Parameters<Parameters<Db['transaction']>[0]>[0],
   engagements: {

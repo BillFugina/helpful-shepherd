@@ -655,3 +655,22 @@ code.break {
   border-radius: 6px;
   max-width: 60ch;
 }
+
+.checklist {
+  list-style: none;
+  padding-left: 0;
+}
+
+.checklist li {
+  margin: 0.4rem 0;
+}
+
+.checklist label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.strike {
+  text-decoration: line-through;
+}

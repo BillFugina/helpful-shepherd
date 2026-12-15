@@ -26,6 +26,7 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "@better-auth/mcp": "^1.7.28",
     "@better-auth/oauth-provider": "^1.7.28",
     "@modelcontextprotocol/server": "^2.4.0",
