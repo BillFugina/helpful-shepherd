@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { draftProposal } from '../../shared/connector.js'
 import { DRAFT_STATUS_LIST } from '../../shared/drafts.js'
+import { SPECIAL_EVENT_LABEL } from '../../shared/roster.js'
 import { decideDraft, listDrafts, requireDraftReview, viewProposal } from '../connector/drafts.js'
 import { engagementDraft, person, production, season } from '../db/schema.js'
 import { router, staffProcedure } from '../trpc.js'
@@ -27,7 +28,7 @@ export const draftsRouter = router({
           createdAt: r.createdAt,
           productionId: r.productionId,
           productionTitle: r.productionTitle,
-          seasonName: r.seasonName,
+          seasonName: r.seasonName ?? SPECIAL_EVENT_LABEL,
           returningPerson: r.matchedPersonId !== null,
           engagementId: r.engagementId,
           name: parsed.success ? (parsed.data.person.preferredName ?? parsed.data.person.legalName) : null,
@@ -42,13 +43,13 @@ export const draftsRouter = router({
       .select({
         draft: engagementDraft,
         productionTitle: production.title,
-        seasonId: season.id,
+        seasonId: production.seasonId,
         seasonName: season.name,
         matchedName: person.legalName,
       })
       .from(engagementDraft)
       .innerJoin(production, eq(production.id, engagementDraft.productionId))
-      .innerJoin(season, eq(season.id, production.seasonId))
+      .leftJoin(season, eq(season.id, production.seasonId))
       .leftJoin(person, eq(person.id, engagementDraft.matchedPersonId))
       .where(eq(engagementDraft.id, input.id))
       .limit(1)
@@ -62,7 +63,7 @@ export const draftsRouter = router({
       status: row.draft.status,
       createdAt: row.draft.createdAt,
       production: { id: row.draft.productionId, title: row.productionTitle, seasonId: row.seasonId },
-      seasonName: row.seasonName,
+      seasonName: row.seasonName ?? SPECIAL_EVENT_LABEL,
       matchedPerson: row.draft.matchedPersonId ? { id: row.draft.matchedPersonId, legalName: row.matchedName } : null,
       matchedAgentId: row.draft.matchedAgentId,
       engagementId: row.draft.engagementId,

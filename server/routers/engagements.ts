@@ -9,6 +9,7 @@ import {
   ENGAGEMENT_FIELDS,
   quickCreateEngagementInput,
   setPipelineStatusInput,
+  SPECIAL_EVENT_LABEL,
   updateEngagementInput,
 } from '../../shared/roster.js'
 import type { Db } from '../db/client.js'
@@ -35,7 +36,7 @@ export const engagementsRouter = router({
       .from(engagement)
       .innerJoin(person, eq(person.id, engagement.personId))
       .innerJoin(production, eq(production.id, engagement.productionId))
-      .innerJoin(season, eq(season.id, production.seasonId))
+      .leftJoin(season, eq(season.id, production.seasonId))
       .leftJoin(agent, eq(agent.id, engagement.agentId))
       .where(eq(engagement.id, input.id))
       .limit(1)
@@ -61,7 +62,7 @@ export const engagementsRouter = router({
       engagement: filterRecord(engagementRecord(row.engagement), ENGAGEMENT_FIELDS, ctx.grants),
       person: personSummary,
       production: { id: row.production.id, title: row.production.title, seasonId: row.production.seasonId },
-      seasonName: row.seasonName,
+      seasonName: row.seasonName ?? SPECIAL_EVENT_LABEL,
       agent: seesContact && row.agent ? filterRecord(agentRecord(row.agent), AGENT_FIELDS, ctx.grants) : null,
       conflicts: conflicts.map((c) => filterRecord(conflictRecord(c), CONFLICT_FIELDS, ctx.grants)),
     }

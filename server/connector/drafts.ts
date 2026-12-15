@@ -146,7 +146,7 @@ export async function listDrafts(db: Db, status: DraftStatus) {
     })
     .from(engagementDraft)
     .innerJoin(production, eq(production.id, engagementDraft.productionId))
-    .innerJoin(season, eq(season.id, production.seasonId))
+    .leftJoin(season, eq(season.id, production.seasonId))
     .where(eq(engagementDraft.status, status))
     .orderBy(desc(engagementDraft.createdAt))
     .limit(100)

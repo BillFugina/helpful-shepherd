@@ -1,10 +1,11 @@
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router'
-import { CONTRACT_TYPE_LABELS } from '../../shared/roster'
+import { CONTRACT_TYPE_LABELS, homePath } from '../../shared/roster'
 import { required, TermsFields, type HasField } from '../components/TermsFields'
 import { errorText } from '../lib/errors'
 import { displayName, dollars, draftFromEngagement, formatDate, termsFromDraft, TextInput, useCan } from '../lib/fields'
+import { homeQueryKey } from '../lib/home'
 import { useTRPC } from '../lib/trpc'
 import type { Outputs } from '../lib/types'
 import { EngagementContracts } from './ContractPages'
@@ -28,7 +29,7 @@ export function EngagementPage() {
   return (
     <section>
       <p className="crumbs">
-        <Link to={`/seasons/${d.production.seasonId}`}>{d.seasonName}</Link> · {d.production.title}
+        <Link to={homePath(d.production.seasonId)}>{d.seasonName}</Link> · {d.production.title}
       </p>
       <div className="title-row">
         <h1>
@@ -114,7 +115,7 @@ function EditTerms({ detail: d }: { detail: Detail }) {
       })
       formApi.reset(value)
       await queryClient.invalidateQueries({ queryKey: trpc.engagements.get.queryKey({ id: d.engagement.id }) })
-      await queryClient.invalidateQueries({ queryKey: trpc.seasons.dashboard.queryKey({ id: d.production.seasonId }) })
+      await queryClient.invalidateQueries({ queryKey: homeQueryKey(trpc, d.production.seasonId) })
     },
   })
   const F = form as unknown as HasField
@@ -193,7 +194,7 @@ function Conflicts({ detail: d }: { detail: Detail }) {
   const queryClient = useQueryClient()
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: trpc.engagements.get.queryKey({ id: d.engagement.id }) })
-    await queryClient.invalidateQueries({ queryKey: trpc.seasons.dashboard.queryKey({ id: d.production.seasonId }) })
+    await queryClient.invalidateQueries({ queryKey: homeQueryKey(trpc, d.production.seasonId) })
   }
   const add = useMutation(trpc.engagements.addConflict.mutationOptions({ onSuccess: refresh }))
   const remove = useMutation(trpc.engagements.removeConflict.mutationOptions({ onSuccess: refresh }))
@@ -269,8 +270,8 @@ function RemoveButton({ detail: d }: { detail: Detail }) {
     )
     if (!ok) return
     await remove.mutateAsync({ id: d.engagement.id })
-    await queryClient.invalidateQueries({ queryKey: trpc.seasons.dashboard.queryKey({ id: d.production.seasonId }) })
-    await navigate(`/seasons/${d.production.seasonId}`)
+    await queryClient.invalidateQueries({ queryKey: homeQueryKey(trpc, d.production.seasonId) })
+    await navigate(homePath(d.production.seasonId))
   }
   return (
     <p>

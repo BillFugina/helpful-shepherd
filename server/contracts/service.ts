@@ -85,7 +85,7 @@ export async function contractContext(db: Db, engagementId: string, today: strin
     .from(engagement)
     .innerJoin(person, eq(person.id, engagement.personId))
     .innerJoin(production, eq(production.id, engagement.productionId))
-    .innerJoin(season, eq(season.id, production.seasonId))
+    .leftJoin(season, eq(season.id, production.seasonId))
     .where(eq(engagement.id, engagementId))
     .limit(1)
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'That engagement no longer exists.' })
@@ -123,7 +123,8 @@ export async function contractContext(db: Db, engagementId: string, today: strin
       rehearsalLocation: row.production.rehearsalLocation,
       rehearsalCallTime: clockLabel(row.production.rehearsalStartTime) || null,
     },
-    season: { name: row.seasonName },
+    // A special event has no season; its own title reads naturally in the contract's place for one.
+    season: { name: row.seasonName ?? row.production.title },
   }
   return { context: c, engagement: row.engagement, person: row.person, production: row.production }
 }

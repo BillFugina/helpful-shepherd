@@ -1,6 +1,6 @@
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   CONTRACT_TYPE_LABELS,
@@ -14,6 +14,7 @@ import { required } from '../components/TermsFields'
 import { errorText } from '../lib/errors'
 import { clockLabel, clockValue, localDate, THEATRE_TZ } from '../../shared/time'
 import { displayName, formatDate, moneyValidator, seasonDates, TextInput, useCan } from '../lib/fields'
+import { homeQueryKey } from '../lib/home'
 import { useTRPC } from '../lib/trpc'
 import type { Outputs } from '../lib/types'
 
@@ -111,9 +112,18 @@ function DeleteSeasonButton({
   )
 }
 
-type ProductionRow = Outputs['seasons']['dashboard']['productions'][number]
+export type ProductionRow = Outputs['seasons']['dashboard']['productions'][number]
 
-function ProductionCard({ seasonId, production: p }: { seasonId: string; production: ProductionRow }) {
+/** One production with its people, then anything passed as children. `seasonId` is null for a special event. */
+export function ProductionCard({
+  seasonId,
+  production: p,
+  children,
+}: {
+  seasonId: string | null
+  production: ProductionRow
+  children?: ReactNode
+}) {
   const can = useCan()
   const [editing, setEditing] = useState(false)
   const counts = new Map<PipelineStatus, number>()
@@ -220,6 +230,7 @@ function ProductionCard({ seasonId, production: p }: { seasonId: string; product
       ) : (
         <p className="muted">Nobody contracted yet.</p>
       )}
+      {children}
     </article>
   )
 }
@@ -231,7 +242,8 @@ export function StatusCell({
   status,
 }: {
   id: string
-  seasonId?: string
+  /** The production's season, null for a special event, so its page updates; left out where no list shows it. */
+  seasonId?: string | null
   status: PipelineStatus | undefined
 }) {
   const trpc = useTRPC()
@@ -241,8 +253,7 @@ export function StatusCell({
     trpc.engagements.setStatus.mutationOptions({
       onSuccess: async () => {
         await queryClient.invalidateQueries({ queryKey: trpc.engagements.get.queryKey({ id }) })
-        if (seasonId)
-          await queryClient.invalidateQueries({ queryKey: trpc.seasons.dashboard.queryKey({ id: seasonId }) })
+        if (seasonId !== undefined) await queryClient.invalidateQueries({ queryKey: homeQueryKey(trpc, seasonId) })
       },
     }),
   )
@@ -433,12 +444,13 @@ function PerformancesEditor({
   )
 }
 
-function ProductionForm({
+/** Adds or edits a production. `seasonId` is null for a special event. */
+export function ProductionForm({
   seasonId,
   production,
   onDone,
 }: {
-  seasonId: string
+  seasonId: string | null
   production?: ProductionRow
   onDone: () => void
 }) {
@@ -494,8 +506,8 @@ function ProductionForm({
       }
       if (production) await update.mutateAsync({ id: production.id, ...fields })
       else await create.mutateAsync({ seasonId, ...fields })
-      await queryClient.invalidateQueries({ queryKey: trpc.seasons.dashboard.queryKey({ id: seasonId }) })
-      await queryClient.invalidateQueries({ queryKey: trpc.seasons.list.queryKey() })
+      await queryClient.invalidateQueries({ queryKey: homeQueryKey(trpc, seasonId) })
+      if (seasonId) await queryClient.invalidateQueries({ queryKey: trpc.seasons.list.queryKey() })
       onDone()
     },
   })

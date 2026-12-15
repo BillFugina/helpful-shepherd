@@ -68,6 +68,14 @@ export const SEASON_FIELDS = {
   endsOn: 'general',
 } as const satisfies FieldMap
 
+/** What a production in no season is called, where a season's name would go. */
+export const SPECIAL_EVENT_LABEL = 'Special event'
+
+/** The page that lists a production: its season's, or Special events for one in no season. */
+export function homePath(seasonId: string | null | undefined): string {
+  return seasonId ? `/seasons/${seasonId}` : '/events'
+}
+
 export const PRODUCTION_FIELDS = {
   id: 'id',
   seasonId: 'id',
@@ -227,7 +235,8 @@ export const productionFields = z.object({
   importantDates: z.array(importantDateInput).max(MAX_IMPORTANT_DATES).optional(),
 })
 export const createProductionInput = z
-  .object({ seasonId: z.uuid() })
+  // Null makes a special event, which belongs to no season.
+  .object({ seasonId: z.uuid().nullable() })
   .extend(productionFields.shape)
   .superRefine((v, ctx) => datesInOrder(v, ctx, PRODUCTION_DATE_ORDER))
 export const updateProductionInput = z
