@@ -685,7 +685,7 @@ export function ProductionDocumentsPage() {
           </tbody>
         </table>
       </div>
-      <ProductionRiders productionId={productionId} engagements={d.engagements} />
+      <ProductionRiders key={productionId} productionId={productionId} engagements={d.engagements} />
       <p className="muted small">
         Forms are deleted from the app as soon as Finance accepts them. Any still held {d.retentionYears} years after a
         production closes are deleted automatically
