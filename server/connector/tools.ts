@@ -117,7 +117,7 @@ export const CONNECTOR_TOOLS = {
   list_productions: define({
     title: 'List productions',
     description:
-      'Every production with its id, season and dates (rehearsal, tech, opening, closing). Use it to find the productionId other tools need.',
+      'Every production with its id, season ("Special event" for a concert or one-off in no season) and dates (rehearsal, tech, opening, closing). Use it to find the productionId other tools need.',
     input: z.object({}),
     readOnly: true,
     run: async (_args, env) => {
@@ -199,8 +199,9 @@ export const CONNECTOR_TOOLS = {
     run: async (args, env) => {
       const caller = callerFor(env)
       const p = await caller.productions.get({ id: args.productionId })
-      const dashboard = await caller.seasons.dashboard({ id: p.seasonId })
-      const production = dashboard.productions.find((x) => x.id === args.productionId)
+      // A special event has no season, so it's listed with the other events.
+      const home = p.seasonId ? await caller.seasons.dashboard({ id: p.seasonId }) : await caller.seasons.events()
+      const production = home.productions.find((x) => x.id === args.productionId)
       if (!production) throw new TRPCError({ code: 'NOT_FOUND', message: 'That production no longer exists.' })
       return {
         data: { ...production, seasonName: p.seasonName },

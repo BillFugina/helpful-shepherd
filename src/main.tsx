@@ -21,6 +21,7 @@ import { ImportantDatesPage } from './pages/ImportantDatesPage'
 import { DraftsPage } from './pages/DraftsPage'
 import { ExportPage } from './pages/ExportPage'
 import { EngagementPage } from './pages/EngagementPage'
+import { EventsPage } from './pages/EventsPage'
 import { FastEntryPage } from './pages/FastEntryPage'
 import { HomePage } from './pages/HomePage'
 import { HousingPage, HousingPlanPage } from './pages/HousingPage'
@@ -56,6 +57,7 @@ const router = createBrowserRouter([
         children: [
           { path: '/seasons', element: <SeasonsPage /> },
           { path: '/seasons/:seasonId', element: <SeasonPage /> },
+          { path: '/events', element: <EventsPage /> },
           { path: '/productions/:productionId/add', element: <FastEntryPage /> },
           { path: '/productions/:productionId/import', element: <ImportPage /> },
           { path: '/engagements/:engagementId', element: <EngagementPage /> },

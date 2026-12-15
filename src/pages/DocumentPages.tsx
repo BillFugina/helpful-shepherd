@@ -14,7 +14,13 @@ import {
   type ChecklistSummary,
   type DocumentType,
 } from '../../shared/documents'
-import { CONTRACT_TYPE_LABELS, CONTRACT_TYPES, PIPELINE_LABELS, type ContractType } from '../../shared/roster'
+import {
+  CONTRACT_TYPE_LABELS,
+  CONTRACT_TYPES,
+  PIPELINE_LABELS,
+  SPECIAL_EVENT_LABEL,
+  type ContractType,
+} from '../../shared/roster'
 import { errorText } from '../lib/errors'
 import { displayName, formatDate, useCan } from '../lib/fields'
 import { useTRPC } from '../lib/trpc'
@@ -756,7 +762,24 @@ function ProductionLinks({ seasonIds }: { seasonIds: string[] }) {
       {seasonIds.map((id) => (
         <SeasonProductions key={id} seasonId={id} />
       ))}
+      <EventProductions />
     </ul>
+  )
+}
+
+function EventProductions() {
+  const trpc = useTRPC()
+  const data = useQuery(trpc.seasons.events.queryOptions())
+  if (!data.data) return null
+  return (
+    <>
+      {data.data.productions.map((p) => (
+        <li key={p.id}>
+          <Link to={`/productions/${p.id}/documents`}>{p.title}</Link>{' '}
+          <span className="muted small">{SPECIAL_EVENT_LABEL}</span>
+        </li>
+      ))}
+    </>
   )
 }
 

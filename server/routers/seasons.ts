@@ -1,7 +1,7 @@
 import { TRPCError } from '@trpc/server'
-import { and, asc, count, eq, gte, inArray, sql } from 'drizzle-orm'
+import { and, asc, count, eq, gte, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { filterRecord, levelAtLeast, levelFor } from '../../shared/access.js'
+import { filterRecord, levelAtLeast, levelFor, type Grants } from '../../shared/access.js'
 import {
   CONFLICT_FIELDS,
   createProductionInput,
@@ -10,6 +10,7 @@ import {
   PRODUCTION_FIELDS,
   PRODUCTION_WRITE_FIELDS,
   SEASON_FIELDS,
+  SPECIAL_EVENT_LABEL,
   type ImportantDateInput,
   type PerformanceInput,
   updateProductionInput,
@@ -121,6 +122,55 @@ async function replaceImportantDates(db: Db, productionId: string, list: Importa
         position,
       })),
     )
+}
+
+/**
+ * Each production as its home page shows it: its people with their role and
+ * where they are in the pipeline, its performances and its important dates.
+ * Fields the role can't see are left out.
+ */
+async function productionCards(db: Db, grants: Grants, productions: (typeof production.$inferSelect)[]) {
+  const productionIds = productions.map((p) => p.id)
+  const rows = productionIds.length
+    ? await db
+        .select({
+          engagement,
+          legalName: person.legalName,
+          preferredName: person.preferredName,
+          agentName: agent.name,
+        })
+        .from(engagement)
+        .innerJoin(person, eq(person.id, engagement.personId))
+        .leftJoin(agent, eq(agent.id, engagement.agentId))
+        .where(inArray(engagement.productionId, productionIds))
+        .orderBy(asc(person.legalName))
+    : []
+  const engagementIds = rows.map((r) => r.engagement.id)
+  const conflictCounts = engagementIds.length
+    ? await db
+        .select({ engagementId: conflict.engagementId, n: count() })
+        .from(conflict)
+        .where(inArray(conflict.engagementId, engagementIds))
+        .groupBy(conflict.engagementId)
+    : []
+  const conflictsBy = new Map(conflictCounts.map((c) => [c.engagementId, c.n]))
+  const seesContact = levelAtLeast(levelFor(grants, 'contact'), 'view')
+  const performances = await performancesFor(db, productionIds)
+  const importantDates = await importantDatesFor(db, productionIds)
+  return productions.map((p) => ({
+    ...filterRecord(productionRecord(p), PRODUCTION_FIELDS, grants),
+    performances: performances.get(p.id) ?? [],
+    importantDates: importantDates.get(p.id) ?? [],
+    engagements: rows
+      .filter((r) => r.engagement.productionId === p.id)
+      .map((r) => ({
+        ...filterRecord(engagementRecord(r.engagement), ENGAGEMENT_FIELDS, grants),
+        // The person's name is General; the agent's name is Contact.
+        person: { id: r.engagement.personId, legalName: r.legalName, preferredName: r.preferredName },
+        agentName: seesContact ? r.agentName : undefined,
+        conflictCount: conflictsBy.get(r.engagement.id) ?? 0,
+      })),
+  }))
 }
 
 export const seasonsRouter = router({
@@ -258,34 +308,6 @@ export const seasonsRouter = router({
       .from(production)
       .where(eq(production.seasonId, s.id))
       .orderBy(sql`${production.rehearsalStart} asc nulls last`, asc(production.title))
-    const productionIds = productions.map((p) => p.id)
-    const rows = productionIds.length
-      ? await ctx.db
-          .select({
-            engagement,
-            legalName: person.legalName,
-            preferredName: person.preferredName,
-            agentName: agent.name,
-          })
-          .from(engagement)
-          .innerJoin(person, eq(person.id, engagement.personId))
-          .leftJoin(agent, eq(agent.id, engagement.agentId))
-          .where(inArray(engagement.productionId, productionIds))
-          .orderBy(asc(person.legalName))
-      : []
-    const engagementIds = rows.map((r) => r.engagement.id)
-    const conflictCounts = engagementIds.length
-      ? await ctx.db
-          .select({ engagementId: conflict.engagementId, n: count() })
-          .from(conflict)
-          .where(inArray(conflict.engagementId, engagementIds))
-          .groupBy(conflict.engagementId)
-      : []
-    const conflictsBy = new Map(conflictCounts.map((c) => [c.engagementId, c.n]))
-    const seesContact = levelAtLeast(levelFor(ctx.grants, 'contact'), 'view')
-    const performances = await performancesFor(ctx.db, productionIds)
-    const importantDates = await importantDatesFor(ctx.db, productionIds)
-
     const dated = productions.flatMap((p) =>
       [p.rehearsalStart, p.techStart, p.opening, p.closing].filter((d): d is string => !!d),
     )
@@ -299,32 +321,37 @@ export const seasonsRouter = router({
             : undefined,
         ),
       },
-      productions: productions.map((p) => ({
-        ...filterRecord(productionRecord(p), PRODUCTION_FIELDS, ctx.grants),
-        performances: performances.get(p.id) ?? [],
-        importantDates: importantDates.get(p.id) ?? [],
-        engagements: rows
-          .filter((r) => r.engagement.productionId === p.id)
-          .map((r) => ({
-            ...filterRecord(engagementRecord(r.engagement), ENGAGEMENT_FIELDS, ctx.grants),
-            // The person's name is General; the agent's name is Contact.
-            person: { id: r.engagement.personId, legalName: r.legalName, preferredName: r.preferredName },
-            agentName: seesContact ? r.agentName : undefined,
-            conflictCount: conflictsBy.get(r.engagement.id) ?? 0,
-          })),
-      })),
+      productions: await productionCards(ctx.db, ctx.grants, productions),
     }
+  }),
+
+  /**
+   * Special events: productions in no season, newest first, each shown the way
+   * a season's page shows its productions.
+   */
+  events: staffProcedure.query(async ({ ctx }) => {
+    requireView(ctx.grants, 'general')
+    const productions = await ctx.db
+      .select()
+      .from(production)
+      .where(isNull(production.seasonId))
+      .orderBy(
+        // An event with no dates yet was most likely just added, so it comes first.
+        sql`least(${production.rehearsalStart}, ${production.techStart}, ${production.opening}, ${production.closing}) desc nulls first`,
+        asc(production.title),
+      )
+    return { productions: await productionCards(ctx.db, ctx.grants, productions) }
   }),
 })
 
 export const productionsRouter = router({
-  /** Every production, newest season first, with its season's name. */
+  /** Every production, newest season first and special events last, with its season's name. */
   list: staffProcedure.query(async ({ ctx }) => {
     requireView(ctx.grants, 'general')
     const rows = await ctx.db
       .select({ production, seasonName: season.name, seasonStartsOn: season.startsOn })
       .from(production)
-      .innerJoin(season, eq(season.id, production.seasonId))
+      .leftJoin(season, eq(season.id, production.seasonId))
       .orderBy(
         // Newest season first, by its earliest production date (as seasons.list does), else its stored start.
         sql`coalesce((select min(least(p2.rehearsal_start, p2.tech_start, p2.opening, p2.closing)) from production p2 where p2.season_id = ${season.id}), ${season.startsOn}) desc nulls last`,
@@ -334,7 +361,7 @@ export const productionsRouter = router({
       )
     return rows.map((r) => ({
       ...filterRecord(productionRecord(r.production), PRODUCTION_FIELDS, ctx.grants),
-      seasonName: r.seasonName,
+      seasonName: r.seasonName ?? SPECIAL_EVENT_LABEL,
     }))
   }),
 
@@ -371,7 +398,7 @@ export const productionsRouter = router({
     const [row] = await ctx.db
       .select({ production, seasonName: season.name })
       .from(production)
-      .innerJoin(season, eq(season.id, production.seasonId))
+      .leftJoin(season, eq(season.id, production.seasonId))
       .where(eq(production.id, input.id))
       .limit(1)
     if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'That production no longer exists.' })
@@ -381,7 +408,7 @@ export const productionsRouter = router({
       ...filterRecord(productionRecord(row.production), PRODUCTION_FIELDS, ctx.grants),
       performances: performances.get(row.production.id) ?? [],
       importantDates: importantDates.get(row.production.id) ?? [],
-      seasonName: row.seasonName,
+      seasonName: row.seasonName ?? SPECIAL_EVENT_LABEL,
     }
   }),
 
@@ -391,7 +418,7 @@ export const productionsRouter = router({
     const { performances, importantDates, ...columns } = input
     const created = await friendly(() =>
       ctx.db.transaction(async (tx) => {
-        await seasonOrThrow(tx, input.seasonId)
+        if (input.seasonId) await seasonOrThrow(tx, input.seasonId)
         const [row] = await tx.insert(production).values(columns).returning({ id: production.id })
         if (performances) await replacePerformances(tx, row!.id, performances)
         if (importantDates) await replaceImportantDates(tx, row!.id, importantDates)
@@ -439,5 +466,43 @@ export const productionsRouter = router({
     // A new first-rehearsal date moves the paperwork reminder.
     if ('rehearsalStart' in changes) await paperworkChanged([id])
     return saved
+  }),
+
+  /**
+   * Deletes a production, with its performances and important dates, once
+   * nobody is on it. The Special events page uses it to delete an event.
+   */
+  remove: staffProcedure.input(z.object({ id: z.uuid() })).mutation(async ({ ctx, input }) => {
+    requireEdit(ctx.grants, ['general'])
+    const removed = await friendly(() =>
+      ctx.db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ id: production.id, seasonId: production.seasonId })
+          .from(production)
+          .where(eq(production.id, input.id))
+          .limit(1)
+        if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'That production no longer exists.' })
+        const [people] = await tx.select({ n: count() }).from(engagement).where(eq(engagement.productionId, row.id))
+        if (people && people.n > 0) {
+          throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message: `${people.n === 1 ? '1 person is' : `${people.n} people are`} on it. Take them off first, then delete it.`,
+          })
+        }
+        await tx.delete(production).where(eq(production.id, row.id))
+        await auditChange(tx, ctx.user, {
+          action: 'delete',
+          recordType: 'production',
+          recordId: row.id,
+          keys: [],
+          fields: PRODUCTION_WRITE_FIELDS,
+          detail: { seasonId: row.seasonId },
+        })
+        return { id: row.id, seasonId: row.seasonId }
+      }),
+    )
+    // Cancels any paperwork reminder still waiting on it.
+    await paperworkChanged([removed.id])
+    return removed
   }),
 })

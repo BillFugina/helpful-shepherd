@@ -2,7 +2,7 @@ import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 import { isMasked, PERSON_FIELDS, type MaskedPersonField } from '../../shared/access'
-import { CONTRACT_TYPE_LABELS, PIPELINE_LABELS } from '../../shared/roster'
+import { CONTRACT_TYPE_LABELS, homePath, PIPELINE_LABELS } from '../../shared/roster'
 import { required } from '../components/TermsFields'
 import { errorText } from '../lib/errors'
 import { displayName, TextInput, useCan } from '../lib/fields'
@@ -54,7 +54,7 @@ export function PersonPage() {
                 {d.engagements.map((e) => (
                   <tr key={e.id}>
                     <td>
-                      <Link to={`/seasons/${e.seasonId}`}>{e.seasonName}</Link>
+                      <Link to={homePath(e.seasonId)}>{e.seasonName}</Link>
                     </td>
                     <td>{e.productionTitle}</td>
                     <td>

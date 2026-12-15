@@ -2,7 +2,7 @@ import { TRPCError } from '@trpc/server'
 import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { filterRecord, levelAtLeast, levelFor, PERSON_FIELDS } from '../../shared/access.js'
-import { ENGAGEMENT_FIELDS, personFields, updatePersonInput } from '../../shared/roster.js'
+import { ENGAGEMENT_FIELDS, personFields, SPECIAL_EVENT_LABEL, updatePersonInput } from '../../shared/roster.js'
 import { revealPersonFieldInput } from '../../shared/schemas.js'
 import { recordAudit } from '../audit.js'
 import { decryptField, fieldKey } from '../crypto/fields.js'
@@ -35,14 +35,14 @@ export const peopleRouter = router({
           .select({
             engagement,
             productionTitle: production.title,
-            seasonId: season.id,
+            seasonId: production.seasonId,
             seasonName: season.name,
             agentName: agent.name,
             agentAgency: agent.agency,
           })
           .from(engagement)
           .innerJoin(production, eq(production.id, engagement.productionId))
-          .innerJoin(season, eq(season.id, production.seasonId))
+          .leftJoin(season, eq(season.id, production.seasonId))
           .leftJoin(agent, eq(agent.id, engagement.agentId))
           .where(eq(engagement.personId, row.id))
           // Newest first by the production's own dates, since new seasons have no dates of their own.
@@ -58,7 +58,7 @@ export const peopleRouter = router({
         ...filterRecord(engagementRecord(h.engagement), ENGAGEMENT_FIELDS, ctx.grants),
         productionTitle: h.productionTitle,
         seasonId: h.seasonId,
-        seasonName: h.seasonName,
+        seasonName: h.seasonName ?? SPECIAL_EVENT_LABEL,
         agentName: seesContact ? h.agentName : undefined,
       })),
       /** For prefilling a new engagement: the agent on their most recent deal. */

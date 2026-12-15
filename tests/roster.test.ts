@@ -38,6 +38,7 @@ describe.skipIf(!url)('roster against Postgres', () => {
   const seasons: string[] = []
   const people: string[] = []
   const agents: string[] = []
+  const events: string[] = []
   let productionId = ''
   let seasonId = ''
 
@@ -81,6 +82,10 @@ describe.skipIf(!url)('roster against Postgres', () => {
     await db.delete(engagement).where(inArray(engagement.productionId, prods))
     await db.delete(production).where(inArray(production.seasonId, seasons))
     await db.delete(season).where(inArray(season.id, seasons))
+    if (events.length) {
+      await db.delete(engagement).where(inArray(engagement.productionId, events))
+      await db.delete(production).where(inArray(production.id, events))
+    }
     const imported = db
       .select({ id: person.id })
       .from(person)
@@ -398,6 +403,47 @@ describe.skipIf(!url)('roster against Postgres', () => {
     expect((await auditFor(s.id)).some((e) => e.action === 'delete')).toBe(true)
     expect((await auditFor(p.id)).some((e) => e.action === 'delete')).toBe(true)
     await expect(asCm().seasons.remove({ id: s.id })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('a special event is a production with no season, listed on its own', async () => {
+    await expect(
+      asFinance().productions.create({ seasonId: null, title: `Nope ${tag}`, opening: '2031-06-01' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    const e = await asCm().productions.create({
+      seasonId: null,
+      title: `Concert ${tag}`,
+      opening: '2031-06-01',
+      closing: '2031-06-01',
+      performances: [{ performsOn: '2031-06-01', startsAt: '20:00' }],
+    })
+    events.push(e.id)
+    const listed = await asFinance().seasons.events()
+    expect(listed.productions.map((p) => p.id)).toContain(e.id)
+    const season = await asCm().seasons.dashboard({ id: seasonId })
+    expect(season.productions.map((p) => p.id)).not.toContain(e.id)
+    const got = await asCm().productions.get({ id: e.id })
+    expect(got).toMatchObject({ seasonId: null, seasonName: 'Special event' })
+    const all = await asCm().productions.list()
+    expect(all.find((p) => p.id === e.id)?.seasonName).toBe('Special event')
+  })
+
+  it('a special event with people on it cannot be deleted; an empty one can, and it is logged', async () => {
+    const e = await asCm().productions.create({ seasonId: null, title: `Gala ${tag}`, opening: '2031-07-01' })
+    events.push(e.id)
+    await asCm().engagements.quickCreate({
+      productionId: e.id,
+      person: { kind: 'existing', personId },
+      agent: { kind: 'none' },
+      terms: { role: 'Soloist', contractType: 'non_union' },
+      conflicts: [],
+    })
+    await expect(asFinance().productions.remove({ id: e.id })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(asCm().productions.remove({ id: e.id })).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' })
+    await db.delete(engagement).where(eq(engagement.productionId, e.id))
+    expect(await asCm().productions.remove({ id: e.id })).toEqual({ id: e.id, seasonId: null })
+    expect(await db.select().from(production).where(eq(production.id, e.id))).toHaveLength(0)
+    expect((await auditFor(e.id)).some((a) => a.action === 'delete')).toBe(true)
+    await expect(asCm().productions.remove({ id: e.id })).rejects.toMatchObject({ code: 'NOT_FOUND' })
   })
 
   it('removing someone from a production deletes the deal and its conflicts, and keeps the person', async () => {

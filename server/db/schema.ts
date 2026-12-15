@@ -439,10 +439,9 @@ export const production = pgTable(
   'production',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    // Restrict: a season with productions can't vanish and take them along.
-    seasonId: uuid('season_id')
-      .notNull()
-      .references(() => season.id, { onDelete: 'restrict' }),
+    // Null for a special event, which belongs to no season. Restrict: a season
+    // with productions can't vanish and take them along.
+    seasonId: uuid('season_id').references(() => season.id, { onDelete: 'restrict' }),
     title: text('title').notNull(),
     rehearsalStart: date('rehearsal_start', { mode: 'string' }),
     // The first call on the first rehearsal day, theatre time ("10:00:00").

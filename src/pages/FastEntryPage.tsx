@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { TermsFields, required, type HasField } from '../components/TermsFields'
+import { homePath } from '../../shared/roster'
 import { errorText } from '../lib/errors'
 import {
   displayName,
@@ -14,6 +15,7 @@ import {
   useCan,
   type TermsDraft,
 } from '../lib/fields'
+import { homeQueryKey } from '../lib/home'
 import { useTRPC, type RouterOutputs } from '../lib/trpc'
 
 interface ConflictDraft {
@@ -152,9 +154,7 @@ function FastEntryForm({ initial, draft }: { initial: Values; draft: Draft | nul
       })
       if (draft) await queryClient.invalidateQueries({ queryKey: trpc.drafts.list.queryKey() })
       if (production.data) {
-        await queryClient.invalidateQueries({
-          queryKey: trpc.seasons.dashboard.queryKey({ id: production.data.seasonId }),
-        })
+        await queryClient.invalidateQueries({ queryKey: homeQueryKey(trpc, production.data.seasonId) })
       }
       await navigate(`/engagements/${result.id}`)
     },
@@ -169,7 +169,7 @@ function FastEntryForm({ initial, draft }: { initial: Values; draft: Draft | nul
   return (
     <section>
       <p className="crumbs">
-        <Link to={`/seasons/${p.seasonId}`}>{p.seasonName}</Link>
+        <Link to={homePath(p.seasonId)}>{p.seasonName}</Link>
       </p>
       <h1>Add someone to {p.title}</h1>
       <p className="muted">
@@ -415,7 +415,7 @@ function FastEntryForm({ initial, draft }: { initial: Values; draft: Draft | nul
               </button>
             )}
           </form.Subscribe>
-          <Link to={draft ? '/drafts' : `/seasons/${p.seasonId}`}>Cancel</Link>
+          <Link to={draft ? '/drafts' : homePath(p.seasonId)}>Cancel</Link>
         </div>
         {create.error ? <p className="error">{errorText(create.error)}</p> : null}
       </form>

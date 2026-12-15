@@ -10,9 +10,11 @@ import {
   unzipEntry,
   type ImportResult,
 } from '../../shared/importantDates'
+import { homePath } from '../../shared/roster'
 import { localDate, THEATRE_TZ } from '../../shared/time'
 import { errorText } from '../lib/errors'
 import { formatDate, useCan } from '../lib/fields'
+import { homeQueryKey } from '../lib/home'
 import { useTRPC } from '../lib/trpc'
 
 type Draft = { key: number; on: string; item: string; highlighted: boolean }
@@ -66,7 +68,7 @@ export function ImportantDatesPage() {
   return (
     <section>
       <p className="crumbs">
-        <Link to={`/seasons/${p.seasonId}`}>{p.seasonName}</Link> · {p.title}
+        <Link to={homePath(p.seasonId)}>{p.seasonName}</Link> · {p.title}
       </p>
       <div className="title-row">
         <h1>Important dates for {p.title}</h1>
@@ -137,7 +139,7 @@ function DatesEditor({
   onDone,
 }: {
   productionId: string
-  seasonId: string
+  seasonId: string | null
   saved: { on: string; item: string; highlighted: boolean }[]
   fallbackYear: number
   onDone: () => void
@@ -155,7 +157,7 @@ function DatesEditor({
     trpc.productions.update.mutationOptions({
       onSuccess: async () => {
         await queryClient.invalidateQueries({ queryKey: trpc.productions.get.queryKey({ id: productionId }) })
-        await queryClient.invalidateQueries({ queryKey: trpc.seasons.dashboard.queryKey({ id: seasonId }) })
+        await queryClient.invalidateQueries({ queryKey: homeQueryKey(trpc, seasonId) })
         onDone()
       },
     }),

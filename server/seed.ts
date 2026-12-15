@@ -219,6 +219,15 @@ export const DEMO_PRODUCTIONS = [
   },
 ] as const
 
+/** A one-off concert in no season, so the Special events page has something to show. */
+export const DEMO_EVENT = {
+  title: 'A Winter Night of Song',
+  rehearsalStart: '2027-12-09',
+  techStart: '2027-12-10',
+  opening: '2027-12-11',
+  closing: '2027-12-11',
+} as const
+
 /** Five slots per production: role, contract type, base weekly pay in dollars. */
 const SLOTS = [
   { role: 'Director', contractType: 'sdc', pay: 1500 },
@@ -515,6 +524,16 @@ export async function reseedDemo(db: Db, key?: Buffer): Promise<DemoCounts> {
         })),
       ),
     )
+    const [event] = await tx
+      .insert(production)
+      .values({ ...DEMO_EVENT, ...DEMO_VENUE, seasonId: null, isDemo: true })
+      .returning({ id: production.id })
+    await tx.insert(scheduledPerformance).values({
+      productionId: event!.id,
+      performsOn: DEMO_EVENT.opening,
+      startsAt: '19:30',
+      note: 'Concert (demo)',
+    })
     await tx.insert(importantDate).values(
       productions.flatMap((prod, k) =>
         demoImportantDates(DEMO_PRODUCTIONS[k]!).map((d, position) => ({

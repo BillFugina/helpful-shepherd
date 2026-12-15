@@ -79,6 +79,7 @@ export function Layout() {
           {staff ? (
             <>
               <NavLink to="/seasons">Seasons</NavLink>
+              <NavLink to="/events">Special Events</NavLink>
               <NavLink to="/people">People</NavLink>
               <NavLink to="/agents">Agents</NavLink>
               {levelAtLeast(levelFor(me.data?.grants ?? {}, 'general'), 'edit') ? (

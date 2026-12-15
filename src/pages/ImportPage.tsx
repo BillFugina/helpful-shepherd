@@ -2,9 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { guessMapping, parseCsv, type RawRow } from '../../shared/import'
-import { IMPORT_COLUMN_LABELS, IMPORT_COLUMNS, type ImportColumn } from '../../shared/roster'
+import { homePath, IMPORT_COLUMN_LABELS, IMPORT_COLUMNS, type ImportColumn } from '../../shared/roster'
 import { errorText } from '../lib/errors'
 import { useCan } from '../lib/fields'
+import { homeQueryKey } from '../lib/home'
 import { useTRPC } from '../lib/trpc'
 
 const MAX_ROWS = 500
@@ -58,9 +59,7 @@ export function ImportPage() {
   async function submit(dryRun: boolean) {
     const result = await run.mutateAsync({ productionId, rows, dryRun })
     if (result.imported && production.data) {
-      await queryClient.invalidateQueries({
-        queryKey: trpc.seasons.dashboard.queryKey({ id: production.data.seasonId }),
-      })
+      await queryClient.invalidateQueries({ queryKey: homeQueryKey(trpc, production.data.seasonId) })
       await queryClient.invalidateQueries({ queryKey: trpc.people.list.queryKey() })
     }
   }
@@ -74,7 +73,7 @@ export function ImportPage() {
   return (
     <section>
       <p className="crumbs">
-        <Link to={`/seasons/${p.seasonId}`}>{p.seasonName}</Link> · {p.title}
+        <Link to={homePath(p.seasonId)}>{p.seasonName}</Link> · {p.title}
       </p>
       <h1>Import people into {p.title}</h1>
       <p className="muted">
@@ -178,7 +177,7 @@ export function ImportPage() {
           </p>
           {result.imported ? (
             <p>
-              <Link to={`/seasons/${p.seasonId}`}>Back to the season</Link>
+              <Link to={homePath(p.seasonId)}>{p.seasonId ? 'Back to the season' : 'Back to special events'}</Link>
             </p>
           ) : result.counts.error ? (
             <p className="error">Fix the rows below in the sheet (or the column choices above), then preview again.</p>
