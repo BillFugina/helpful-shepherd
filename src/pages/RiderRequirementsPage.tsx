@@ -99,7 +99,7 @@ function riderLine(r: {
   const parts = [r.role, r.seasonName ?? SPECIAL_EVENT_LABEL]
   if (r.opening) parts.push(`opens ${formatDate(r.opening)}`)
   parts.push(r.fileName)
-  if (r.checklistStatus !== 'reading' && r.items.length) {
+  if (r.checklistStatus !== 'waiting' && r.items.length) {
     parts.push(`${r.items.filter((i) => i.done).length} of ${r.items.length} done`)
   }
   return parts.join(' · ')
@@ -135,7 +135,7 @@ function Checklist({
   if (items.length === 0) {
     return statusLine ?? <p className="muted">Claude found no requirements in this rider.</p>
   }
-  const canTick = edit && status !== 'reading' && !tick.isPending
+  const canTick = edit && status !== 'waiting' && !tick.isPending
 
   async function onTick(id: string, done: boolean) {
     onError(null)
