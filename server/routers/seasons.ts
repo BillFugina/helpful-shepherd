@@ -296,7 +296,6 @@ export const seasonsRouter = router({
     return { id: removed.id, productions: removed.productionIds.length }
   }),
 
-
   /**
    * The season at a glance: every production with its people, their role and
    * where they are in the pipeline. Fields the role can't see are left out.
