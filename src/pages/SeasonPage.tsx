@@ -97,12 +97,7 @@ function DeleteSeasonButton({
   }
   return (
     <div className="actions">
-      <button
-        type="button"
-        className="danger"
-        disabled={remove.isPending || people > 0}
-        onClick={() => void onClick()}
-      >
+      <button type="button" className="danger" disabled={remove.isPending || people > 0} onClick={() => void onClick()}>
         {remove.isPending ? 'Deleting…' : 'Delete season'}
       </button>
       {people > 0 ? <span className="muted small">{blocked}</span> : null}
