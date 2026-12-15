@@ -16,6 +16,7 @@ import {
   organization,
   person,
   production,
+  rider,
   season,
   session,
   user,
@@ -116,6 +117,7 @@ export async function holdsRealData(db: Db): Promise<boolean> {
     or exists (select 1 from ${engagementDraft})
     or exists (select 1 from ${document} where ${document.isDemo} = false)
     or exists (select 1 from ${documentFile})
+    or exists (select 1 from ${rider} where ${rider.isDemo} = false or ${rider.data} is not null)
     or exists (select 1 from ${organization} where row(${organizationColumns}) is distinct from row(${demoValues}))
   ) as real`)) as unknown as { rows: { real: boolean }[] }
   return Boolean(result.rows[0]?.real)

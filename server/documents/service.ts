@@ -12,7 +12,15 @@ import { ENGAGEMENT_FIELDS, type ContractType } from '../../shared/roster.js'
 import { recordAudit } from '../audit.js'
 import { fieldKey } from '../crypto/fields.js'
 import type { Db } from '../db/client.js'
-import { document, documentFile, documentRequirement, documentSettings, engagement, production } from '../db/schema.js'
+import {
+  document,
+  documentFile,
+  documentRequirement,
+  documentSettings,
+  engagement,
+  production,
+  rider,
+} from '../db/schema.js'
 import type { SessionUser } from '../trpc.js'
 import { auditChange } from '../writes.js'
 
@@ -31,25 +39,43 @@ function fileKey(): Buffer {
   return cachedFileKey
 }
 
-export function encryptFile(bytes: Uint8Array, documentId: string, key = fileKey()): Buffer {
+function seal(bytes: Uint8Array, aad: string, key: Buffer): Buffer {
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, iv)
-  cipher.setAAD(Buffer.from(`document:${documentId}`, 'utf8'))
+  cipher.setAAD(Buffer.from(aad, 'utf8'))
   const ciphertext = Buffer.concat([cipher.update(bytes), cipher.final()])
   return Buffer.concat([iv, cipher.getAuthTag(), ciphertext])
 }
 
-export function decryptFile(stored: Buffer, documentId: string, key = fileKey()): Buffer {
+function unseal(stored: Buffer, aad: string, key: Buffer): Buffer {
   const iv = stored.subarray(0, 12)
   const tag = stored.subarray(12, 28)
   const decipher = createDecipheriv('aes-256-gcm', key, iv)
-  decipher.setAAD(Buffer.from(`document:${documentId}`, 'utf8'))
+  decipher.setAAD(Buffer.from(aad, 'utf8'))
   decipher.setAuthTag(tag)
   return Buffer.concat([decipher.update(stored.subarray(28)), decipher.final()])
 }
 
+export function encryptFile(bytes: Uint8Array, documentId: string, key = fileKey()): Buffer {
+  return seal(bytes, `document:${documentId}`, key)
+}
+
+export function decryptFile(stored: Buffer, documentId: string, key = fileKey()): Buffer {
+  return unseal(stored, `document:${documentId}`, key)
+}
+
+/** A rider's file, bound to the rider's id so it can't be moved onto another one. */
+export function encryptRiderFile(bytes: Uint8Array, riderId: string, key = fileKey()): Buffer {
+  return seal(bytes, `rider:${riderId}`, key)
+}
+
+export function decryptRiderFile(stored: Buffer, riderId: string, key = fileKey()): Buffer {
+  return unseal(stored, `rider:${riderId}`, key)
+}
+
 /** The column name is the associated data for an encrypted file name. */
 export const FILE_NAME_AAD = 'document_file.file_name'
+export const RIDER_FILE_NAME_AAD = 'rider.file_name'
 
 // ---------------------------------------------------------------------------
 // Upload link tokens
@@ -257,6 +283,39 @@ export async function purgeExpired(db: Db, now = new Date(), force = false): Pro
   for (const d of due) {
     await db.transaction(async (tx) => {
       if (await purgeFile(tx, d.documentId, d.personId, 'retention', { user: null, via: 'system' })) deleted++
+    })
+  }
+  // Riders follow the same rule. The rider's row stays, so its checklist does too.
+  const riders = await db
+    .select({ id: rider.id, personId: engagement.personId })
+    .from(rider)
+    .innerJoin(engagement, eq(engagement.id, rider.engagementId))
+    .innerJoin(production, eq(production.id, engagement.productionId))
+    .where(
+      and(
+        isNotNull(rider.data),
+        sql`coalesce(${production.closing}::timestamptz, ${rider.createdAt}) + make_interval(years => ${years}) < ${now.toISOString()}::timestamptz`,
+      ),
+    )
+  for (const r of riders) {
+    await db.transaction(async (tx) => {
+      const gone = await tx
+        .update(rider)
+        .set({ data: null, filePurgedAt: now })
+        .where(and(eq(rider.id, r.id), isNotNull(rider.data)))
+        .returning({ id: rider.id })
+      if (!gone.length) return
+      deleted++
+      await recordAudit(tx, {
+        actorId: null,
+        action: 'delete',
+        recordType: 'rider_file',
+        recordId: r.id,
+        personId: r.personId,
+        fieldGroup: 'documents',
+        via: 'system',
+        detail: { reason: 'retention' },
+      })
     })
   }
   return deleted

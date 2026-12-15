@@ -19,6 +19,7 @@ import { peopleRouter } from './people.js'
 import { productionsRouter, seasonsRouter } from './seasons.js'
 import { pushRouter } from './push.js'
 import { remindersRouter } from './reminders.js'
+import { ridersRouter } from './riders.js'
 import { travelRouter } from './travel.js'
 
 export const appRouter = router({
@@ -52,6 +53,8 @@ export const appRouter = router({
   connections: connectionsRouter,
   contracts: contractsRouter,
   documents: documentsRouter,
+  /** Performers' riders, uploaded on the Documents pages. */
+  riders: ridersRouter,
   /** Automatic reminders and the morning digest. */
   reminders: remindersRouter,
   /** Phone alerts (Web Push) for this login's devices. */

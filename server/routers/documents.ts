@@ -137,7 +137,8 @@ async function auditStatus(
   })
 }
 
-function decodeFile(base64: string): { bytes: Buffer; mime: keyof typeof FILE_KINDS } {
+/** The bytes of an upload, checked: not empty, not too big, and really a PDF, JPEG or PNG. */
+export function decodeFile(base64: string): { bytes: Buffer; mime: keyof typeof FILE_KINDS } {
   const bytes = Buffer.from(base64, 'base64')
   if (!bytes.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'That file is empty.' })
   if (bytes.length > MAX_FILE_BYTES) {
