@@ -1,14 +1,26 @@
 import { randomUUID } from 'node:crypto'
 import { eq, inArray } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { renderText } from '../server/contracts/pdf.js'
 import { createDb, type Db } from '../server/db/client.js'
-import { auditEvent, engagement, person, production, rider, season, user, userRole } from '../server/db/schema.js'
+import {
+  auditEvent,
+  engagement,
+  person,
+  production,
+  rider,
+  riderItem,
+  season,
+  user,
+  userRole,
+} from '../server/db/schema.js'
 import { decryptRiderFile, encryptFile, encryptRiderFile, purgeExpired } from '../server/documents/service.js'
+import { parseReading, readRider, type RiderReader } from '../server/riders/read.js'
 import { appRouter } from '../server/routers/index.js'
 import { ensureDefaultGrants } from '../server/seed.js'
 import { createCallerFactory, type SessionUser } from '../server/trpc.js'
 import { GUEST_EMAIL, GUEST_USER_ID, type Role } from '../shared/access.js'
+import { MAX_ITEM_CHARS, MAX_RIDER_ITEMS } from '../shared/riders.js'
 
 const createCaller = createCallerFactory(appRouter)
 const url = process.env.DATABASE_URL
@@ -38,6 +50,37 @@ describe('rider rules, without a database', () => {
   })
 })
 
+describe('reading a rider’s checklist', () => {
+  it('takes Claude’s answer as a checklist, trimmed and within limits', () => {
+    const answer = {
+      requirements: [
+        { section: ' Hospitality ', text: ' Six bottles of still water ' },
+        { section: '', text: 'A quiet room to warm up' },
+        { section: 'Technical', text: '   ' },
+        { section: 'Technical', text: 'x'.repeat(MAX_ITEM_CHARS + 50) },
+      ],
+    }
+    const result = parseReading(JSON.stringify(answer))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.requirements).toEqual([
+      { section: 'Hospitality', text: 'Six bottles of still water' },
+      { section: 'General', text: 'A quiet room to warm up' },
+      { section: 'Technical', text: 'x'.repeat(MAX_ITEM_CHARS) },
+    ])
+    const many = {
+      requirements: Array.from({ length: MAX_RIDER_ITEMS + 20 }, (_, i) => ({ section: 'S', text: `${i}` })),
+    }
+    const capped = parseReading(JSON.stringify(many))
+    expect(capped.ok && capped.requirements.length).toBe(MAX_RIDER_ITEMS)
+  })
+
+  it('turns down an answer that isn’t a checklist', () => {
+    expect(parseReading('not json').ok).toBe(false)
+    expect(parseReading(JSON.stringify({ items: [] })).ok).toBe(false)
+  })
+})
+
 describe.skipIf(!url)('riders against Postgres', () => {
   const db = (url ? createDb(url) : null) as Db
   const tag = randomUUID().slice(0, 8)
@@ -64,6 +107,8 @@ describe.skipIf(!url)('riders against Postgres', () => {
   }
 
   beforeAll(async () => {
+    // No key in tests: nothing is ever sent to Claude.
+    vi.stubEnv('ANTHROPIC_API_KEY', '')
     await ensureDefaultGrants(db)
     await addUser(cm, 'company_manager')
     await addUser(finance, 'finance_manager')
@@ -96,6 +141,7 @@ describe.skipIf(!url)('riders against Postgres', () => {
     await db.delete(season).where(eq(season.id, seasonId))
     if (people.length) await db.delete(person).where(inArray(person.id, people))
     await db.delete(user).where(inArray(user.id, [cm.id, finance.id]))
+    vi.unstubAllEnvs()
   })
 
   it('the Company Manager uploads a rider; it is stored encrypted and listed with its name', async () => {
@@ -124,6 +170,76 @@ describe.skipIf(!url)('riders against Postgres', () => {
     const events = await db.select().from(auditEvent).where(eq(auditEvent.recordId, r!.id))
     expect(events.some((e) => e.action === 'download' && e.actorId === finance.id)).toBe(true)
     await expect(asConnector().riders.download({ id: r!.id })).rejects.toBeTruthy()
+  })
+
+  it('without an API key, a new rider waits for one and nothing is read', async () => {
+    const [r] = await asCm().riders.forProduction({ productionId })
+    expect(r!.checklistStatus).toBe('no_key')
+    const { claudeReady, riders } = await asFinance().riders.checklists()
+    expect(claudeReady).toBe(false)
+    expect(riders.find((x) => x.id === r!.id)).toMatchObject({ checklistStatus: 'no_key', items: [] })
+    await asCm().riders.read({ id: r!.id })
+    const [again] = await asCm().riders.forProduction({ productionId })
+    expect(again!.checklistStatus).toBe('no_key')
+    await expect(asFinance().riders.read({ id: r!.id })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+  })
+
+  it('a reading becomes a checklist, stored encrypted, that the Company Manager ticks off', async () => {
+    const [r] = await asCm().riders.forProduction({ productionId })
+    const seen: string[] = []
+    const reader: RiderReader = async ({ bytes, mime }) => {
+      seen.push(mime)
+      expect(bytes.equals(pdf)).toBe(true)
+      return {
+        ok: true,
+        requirements: [
+          { section: 'Dressing room', text: 'One private room' },
+          { section: 'Hospitality', text: 'Still water' },
+        ],
+      }
+    }
+    expect(await readRider(db, r!.id, { reader })).toBe('ready')
+    expect(seen).toEqual(['application/pdf'])
+    const stored = await db.select().from(riderItem).where(eq(riderItem.riderId, r!.id))
+    expect(stored).toHaveLength(2)
+    expect(stored.map((i) => i.contentEnc).join()).not.toContain('Still water')
+
+    const { riders } = await asFinance().riders.checklists()
+    const mine = riders.find((x) => x.id === r!.id)!
+    expect(mine).toMatchObject({ checklistStatus: 'ready', productionId, fileName: `Riley rider ${tag}.pdf` })
+    expect(mine.items.map((i) => [i.section, i.text, i.done])).toEqual([
+      ['Dressing room', 'One private room', false],
+      ['Hospitality', 'Still water', false],
+    ])
+
+    const item = mine.items[1]!
+    await expect(asFinance().riders.setItemDone({ id: item.id, done: true })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    })
+    await asCm().riders.setItemDone({ id: item.id, done: true })
+    const after = (await asCm().riders.checklists()).riders.find((x) => x.id === r!.id)!
+    expect(after.items.map((i) => i.done)).toEqual([false, true])
+    const events = await db.select().from(auditEvent).where(eq(auditEvent.recordId, r!.id))
+    expect(events.some((e) => e.recordType === 'rider_checklist' && e.actorId === cm.id)).toBe(true)
+    expect(events.some((e) => e.recordType === 'rider_checklist' && e.via === 'system')).toBe(true)
+  })
+
+  it('a failed reading says why and keeps the last checklist; outages are retried', async () => {
+    const [r] = await asCm().riders.forProduction({ productionId })
+    const declined: RiderReader = async () => ({ ok: false, note: 'Claude declined to read this file.' })
+    expect(await readRider(db, r!.id, { reader: declined })).toBe('failed')
+    const [failed] = await asCm().riders.forProduction({ productionId })
+    expect(failed).toMatchObject({ checklistStatus: 'failed', checklistNote: 'Claude declined to read this file.' })
+    expect(await db.select().from(riderItem).where(eq(riderItem.riderId, r!.id))).toHaveLength(2)
+
+    const down: RiderReader = async () => {
+      throw new Error('overloaded')
+    }
+    await expect(readRider(db, r!.id, { reader: down })).rejects.toThrow('overloaded')
+    await expect(readRider(db, r!.id, { reader: down, lastTry: true })).rejects.toThrow('overloaded')
+    const [gaveUp] = await asCm().riders.forProduction({ productionId })
+    expect(gaveUp!.checklistStatus).toBe('failed')
+    expect(gaveUp!.checklistNote).toContain('couldn’t be reached')
   })
 
   it('the backstop deletes the file past the retention period and keeps the rider', async () => {

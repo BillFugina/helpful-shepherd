@@ -1093,10 +1093,38 @@ export const rider = pgTable(
     bytes: integer('bytes').notNull(),
     uploadedBy: text('uploaded_by'),
     filePurgedAt: timestamp('file_purged_at', { withTimezone: true }),
+    // Where its checklist stands (CHECKLIST_STATUSES in shared/riders.ts).
+    checklistStatus: text('checklist_status').notNull().default('waiting'),
+    // Why a reading failed, in the app's own words. Never the rider's text.
+    checklistNote: text('checklist_note'),
+    checklistAt: timestamp('checklist_at', { withTimezone: true }),
     isDemo: boolean('is_demo').notNull().default(false),
     ...timestamps,
   },
   (t) => [index('rider_engagement_id_idx').on(t.engagementId)],
+)
+
+/**
+ * One requirement from a rider, as Claude read it, with a box to tick. The
+ * text is encrypted like the file it came from, since a rider can name
+ * allergies and other personal needs.
+ */
+export const riderItem = pgTable(
+  'rider_item',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    riderId: uuid('rider_id')
+      .notNull()
+      .references(() => rider.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    // { section, text } as JSON, encrypted with the column name rider_item.content.
+    contentEnc: text('content_enc').notNull(),
+    done: boolean('done').notNull().default(false),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+    doneBy: text('done_by'),
+    ...timestamps,
+  },
+  (t) => [index('rider_item_rider_id_idx').on(t.riderId)],
 )
 
 /**

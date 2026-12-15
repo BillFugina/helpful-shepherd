@@ -14,6 +14,7 @@ import {
   type ChecklistSummary,
   type DocumentType,
 } from '../../shared/documents'
+import { CHECKLIST_STATUS_LABELS } from '../../shared/riders'
 import {
   CONTRACT_TYPE_LABELS,
   CONTRACT_TYPES,
@@ -698,6 +699,12 @@ export function ProductionDocumentsPage() {
 // Riders: uploaded here and marked as a rider, kept apart from the tax forms
 // ---------------------------------------------------------------------------
 
+/** The size of a rider's file, or why it has none. */
+function riderFileNote(r: { hasFile: boolean; bytes: number; isDemo: boolean }): string {
+  if (r.hasFile) return fileSize(r.bytes)
+  return r.isDemo ? 'Demo rider, no file kept' : 'File deleted after the retention period'
+}
+
 function fileSize(bytes: number) {
   return bytes >= 1024 * 1024
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -754,8 +761,9 @@ function ProductionRiders({
                     </td>
                     <td>
                       {r.fileName}
+                      <div className="muted small">{riderFileNote(r)}</div>
                       <div className="muted small">
-                        {r.hasFile ? fileSize(r.bytes) : 'File deleted after the retention period'}
+                        <Link to="/riders">{CHECKLIST_STATUS_LABELS[r.checklistStatus]}</Link>
                       </div>
                     </td>
                     <td>{new Date(r.uploadedAt).toLocaleDateString()}</td>

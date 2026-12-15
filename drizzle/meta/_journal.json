@@ -141,6 +141,13 @@
       "when": 1796600000000,
       "tag": "0019_riders",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796700000000,
+      "tag": "0020_rider_checklists",
+      "breakpoints": true
     }
   ]
 }

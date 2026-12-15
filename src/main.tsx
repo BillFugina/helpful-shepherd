@@ -29,6 +29,7 @@ import { ImportPage } from './pages/ImportPage'
 import { Layout } from './pages/Layout'
 import { PeoplePage } from './pages/PeoplePage'
 import { PersonPage } from './pages/PersonPage'
+import { RiderRequirementsPage } from './pages/RiderRequirementsPage'
 import { SeasonPage } from './pages/SeasonPage'
 import { SeasonsPage } from './pages/SeasonsPage'
 import { RequestPasswordLinkPage, SetPasswordPage } from './pages/SetPasswordPage'
@@ -69,6 +70,7 @@ const router = createBrowserRouter([
           { path: '/productions/:productionId/dates', element: <ImportantDatesPage /> },
           { path: '/documents', element: <DocumentsPage /> },
           { path: '/documents/settings', element: <DocumentSettingsPage /> },
+          { path: '/riders', element: <RiderRequirementsPage /> },
           { path: '/arrivals', element: <ArrivalsPage /> },
           { path: '/housing', element: <HousingPage /> },
           { path: '/housing/plan', element: <HousingPlanPage /> },

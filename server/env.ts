@@ -51,6 +51,9 @@ const schema = z.object({
   PUSH_DELIVERY: z.enum(['off', 'allowlist', 'live']).optional(),
   // Comma-separated login emails that may get phone alerts in allowlist mode.
   PUSH_ALLOWLIST: z.string().optional(),
+  // Reading riders into checklists (server/riders/read.ts). Without a key,
+  // riders upload as usual and the Rider requirements page says it isn't set up.
+  ANTHROPIC_API_KEY: z.string().optional(),
   // Optional: defaults to the Vercel deployment URL, or localhost in dev.
   BETTER_AUTH_URL: z.url().optional(),
   VERCEL_ENV: z.enum(['production', 'preview', 'development']).optional(),
