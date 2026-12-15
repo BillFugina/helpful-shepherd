@@ -2,7 +2,18 @@ import { randomUUID } from 'node:crypto'
 import { and, eq, inArray } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, type Db } from '../server/db/client.js'
-import { agent, auditEvent, engagement, person, production, season, user, userRole } from '../server/db/schema.js'
+import {
+  agent,
+  auditEvent,
+  engagement,
+  importantDate,
+  person,
+  production,
+  scheduledPerformance,
+  season,
+  user,
+  userRole,
+} from '../server/db/schema.js'
 import { appRouter } from '../server/routers/index.js'
 import { ensureDefaultGrants, reseedDemo } from '../server/seed.js'
 import { createCallerFactory, type SessionUser } from '../server/trpc.js'
@@ -359,6 +370,34 @@ describe.skipIf(!url)('roster against Postgres', () => {
         dryRun: true,
       }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' })
+  })
+
+  it('a season with people on its productions cannot be deleted', async () => {
+    await expect(asCm().seasons.remove({ id: seasonId })).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' })
+    expect(await db.select().from(season).where(eq(season.id, seasonId))).toHaveLength(1)
+    expect(await db.select().from(production).where(eq(production.id, productionId))).toHaveLength(1)
+  })
+
+  it('deleting a season deletes its productions with their performances and dates, and logs it', async () => {
+    const s = await asCm().seasons.create({ name: `Doomed ${tag}`, program: 'main_stage' })
+    seasons.push(s.id)
+    const p = await asCm().productions.create({
+      seasonId: s.id,
+      title: `Doomed show ${tag}`,
+      rehearsalStart: '2032-01-05',
+      performances: [{ performsOn: '2032-02-01', startsAt: '19:30' }],
+      importantDates: [{ on: '2032-01-10', item: 'Design meeting' }],
+    })
+    await expect(asFinance().seasons.remove({ id: s.id })).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    expect(await asCm().seasons.remove({ id: s.id })).toEqual({ id: s.id, productions: 1 })
+    expect(await db.select().from(season).where(eq(season.id, s.id))).toHaveLength(0)
+    expect(await db.select().from(production).where(eq(production.id, p.id))).toHaveLength(0)
+    const performances = await db.select().from(scheduledPerformance).where(eq(scheduledPerformance.productionId, p.id))
+    expect(performances).toHaveLength(0)
+    expect(await db.select().from(importantDate).where(eq(importantDate.productionId, p.id))).toHaveLength(0)
+    expect((await auditFor(s.id)).some((e) => e.action === 'delete')).toBe(true)
+    expect((await auditFor(p.id)).some((e) => e.action === 'delete')).toBe(true)
+    await expect(asCm().seasons.remove({ id: s.id })).rejects.toMatchObject({ code: 'NOT_FOUND' })
   })
 
   it('removing someone from a production deletes the deal and its conflicts, and keeps the person', async () => {

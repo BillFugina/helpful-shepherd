@@ -1,7 +1,7 @@
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import {
   CONTRACT_TYPE_LABELS,
   PIPELINE_LABELS,
@@ -58,7 +58,56 @@ export function SeasonPage() {
       {productions.map((p) => (
         <ProductionCard key={p.id} seasonId={season.id} production={p} />
       ))}
+      {can('general', 'edit') ? (
+        <DeleteSeasonButton
+          id={season.id}
+          name={season.name ?? 'this season'}
+          productions={productions.length}
+          people={total}
+        />
+      ) : null}
     </section>
+  )
+}
+
+/** Deletes the season and its productions once nobody is on them. */
+function DeleteSeasonButton({
+  id,
+  name,
+  productions,
+  people,
+}: {
+  id: string
+  name: string
+  productions: number
+  people: number
+}) {
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const remove = useMutation(trpc.seasons.remove.mutationOptions())
+  const blocked = `${people === 1 ? '1 person is' : `${people} people are`} on this season's productions. Take them off first to delete it.`
+  async function onClick() {
+    const shows = productions === 1 ? 'its 1 production' : `its ${productions} productions`
+    const ok = window.confirm(
+      productions
+        ? `Delete ${name} and ${shows}, with their performances and important dates? This can't be undone.`
+        : `Delete ${name}? This can't be undone.`,
+    )
+    if (!ok) return
+    await remove.mutateAsync({ id })
+    await queryClient.invalidateQueries({ queryKey: trpc.seasons.list.queryKey() })
+    await queryClient.invalidateQueries({ queryKey: trpc.productions.list.queryKey() })
+    await navigate('/seasons')
+  }
+  return (
+    <div className="actions">
+      <button type="button" className="danger" disabled={remove.isPending || people > 0} onClick={() => void onClick()}>
+        {remove.isPending ? 'Deleting…' : 'Delete season'}
+      </button>
+      {people > 0 ? <span className="muted small">{blocked}</span> : null}
+      {remove.error ? <span className="error">{errorText(remove.error)}</span> : null}
+    </div>
   )
 }
 
