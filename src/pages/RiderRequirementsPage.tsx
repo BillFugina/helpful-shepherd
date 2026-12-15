@@ -99,7 +99,7 @@ function riderLine(r: {
   const parts = [r.role, r.seasonName ?? SPECIAL_EVENT_LABEL]
   if (r.opening) parts.push(`opens ${formatDate(r.opening)}`)
   parts.push(r.fileName)
-  if (r.checklistStatus === 'ready' && r.items.length) {
+  if (r.checklistStatus !== 'reading' && r.items.length) {
     parts.push(`${r.items.filter((i) => i.done).length} of ${r.items.length} done`)
   }
   return parts.join(' · ')
@@ -127,11 +127,15 @@ function Checklist({
     }),
   )
 
-  if (status !== 'ready') {
-    const text = note ? `${CHECKLIST_STATUS_LABELS[status]}. ${note}` : CHECKLIST_STATUS_LABELS[status]
-    return <p className={status === 'failed' ? 'error' : 'muted'}>{text}</p>
+  // A failed or keyless reread keeps the earlier checklist, so it stays usable
+  // under the message. While a reread runs, ticks would be replaced, so they wait.
+  const message =
+    status === 'ready' ? null : note ? `${CHECKLIST_STATUS_LABELS[status]}. ${note}` : CHECKLIST_STATUS_LABELS[status]
+  const statusLine = message ? <p className={status === 'failed' ? 'error' : 'muted'}>{message}</p> : null
+  if (items.length === 0) {
+    return statusLine ?? <p className="muted">Claude found no requirements in this rider.</p>
   }
-  if (items.length === 0) return <p className="muted">Claude found no requirements in this rider.</p>
+  const canTick = edit && status !== 'reading' && !tick.isPending
 
   async function onTick(id: string, done: boolean) {
     onError(null)
@@ -144,6 +148,7 @@ function Checklist({
 
   return (
     <>
+      {statusLine}
       {bySection(items).map(([section, list]) => (
         <div key={section} className="subsection">
           <h3>{section}</h3>
@@ -154,7 +159,7 @@ function Checklist({
                   <input
                     type="checkbox"
                     checked={item.done}
-                    disabled={!edit || tick.isPending}
+                    disabled={!canTick}
                     onChange={(e) => void onTick(item.id, e.target.checked)}
                   />
                   <span className={item.done ? 'muted strike' : undefined}>{item.text}</span>
