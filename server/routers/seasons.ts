@@ -197,6 +197,56 @@ export const seasonsRouter = router({
   }),
 
   /**
+   * Deletes a season and its productions, with their performances, important
+   * dates and import drafts. Refused while anyone is on one of its
+   * productions, so nobody's deal, contract or forms go by accident.
+   */
+  remove: staffProcedure.input(z.object({ id: z.uuid() })).mutation(async ({ ctx, input }) => {
+    requireEdit(ctx.grants, ['general'])
+    const removed = await friendly(() =>
+      ctx.db.transaction(async (tx) => {
+        await seasonOrThrow(tx, input.id)
+        const prods = await tx.select({ id: production.id }).from(production).where(eq(production.seasonId, input.id))
+        const productionIds = prods.map((p) => p.id)
+        if (productionIds.length) {
+          const [people] = await tx
+            .select({ n: count() })
+            .from(engagement)
+            .where(inArray(engagement.productionId, productionIds))
+          if (people && people.n > 0) {
+            throw new TRPCError({
+              code: 'PRECONDITION_FAILED',
+              message: `${people.n === 1 ? '1 person is' : `${people.n} people are`} on this season's productions. Take them off first, then delete the season.`,
+            })
+          }
+          await tx.delete(production).where(eq(production.seasonId, input.id))
+          for (const id of productionIds)
+            await auditChange(tx, ctx.user, {
+              action: 'delete',
+              recordType: 'production',
+              recordId: id,
+              keys: [],
+              fields: PRODUCTION_WRITE_FIELDS,
+              detail: { seasonId: input.id },
+            })
+        }
+        await tx.delete(season).where(eq(season.id, input.id))
+        await auditChange(tx, ctx.user, {
+          action: 'delete',
+          recordType: 'season',
+          recordId: input.id,
+          keys: [],
+          fields: SEASON_FIELDS,
+        })
+        return { id: input.id, productionIds }
+      }),
+    )
+    // Cancels any paperwork reminder still waiting on a deleted production.
+    if (removed.productionIds.length) await paperworkChanged(removed.productionIds)
+    return { id: removed.id, productions: removed.productionIds.length }
+  }),
+
+  /**
    * The season at a glance: every production with its people, their role and
    * where they are in the pipeline. Fields the role can't see are left out.
    */
