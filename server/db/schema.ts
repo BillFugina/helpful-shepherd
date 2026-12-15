@@ -1076,6 +1076,30 @@ export const documentFile = pgTable('document_file', {
 })
 
 /**
+ * A performer's rider (see shared/riders.ts). The file is encrypted with the
+ * rider's id bound in. Deleting the engagement deletes its riders.
+ */
+export const rider = pgTable(
+  'rider',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    engagementId: uuid('engagement_id')
+      .notNull()
+      .references(() => engagement.id, { onDelete: 'cascade' }),
+    // iv (12 bytes) | tag (16 bytes) | ciphertext. Null once the retention backstop deletes it.
+    data: bytea('data'),
+    fileNameEnc: text('file_name_enc').notNull(),
+    mime: text('mime').notNull(),
+    bytes: integer('bytes').notNull(),
+    uploadedBy: text('uploaded_by'),
+    filePurgedAt: timestamp('file_purged_at', { withTimezone: true }),
+    isDemo: boolean('is_demo').notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [index('rider_engagement_id_idx').on(t.engagementId)],
+)
+
+/**
  * A link the Company Manager sends so a person can upload their own forms
  * without an account. Only a hash of the token is kept.
  */

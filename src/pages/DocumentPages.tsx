@@ -684,11 +684,174 @@ export function ProductionDocumentsPage() {
           </tbody>
         </table>
       </div>
+      <ProductionRiders productionId={productionId} engagements={d.engagements} />
       <p className="muted small">
         Forms are deleted from the app as soon as Finance accepts them. Any still held {d.retentionYears} years after a
         production closes are deleted automatically
         {d.retentionConfirmed ? '.' : ' (a starting guess, waiting for Finance to confirm).'}
       </p>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Riders: uploaded here and marked as a rider, kept apart from the tax forms
+// ---------------------------------------------------------------------------
+
+function fileSize(bytes: number) {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+function ProductionRiders({
+  productionId,
+  engagements,
+}: {
+  productionId: string
+  engagements: { id: string; role: string; legalName: string; preferredName: string | null }[]
+}) {
+  const trpc = useTRPC()
+  const can = useCan()
+  const me = useMe()
+  const queryClient = useQueryClient()
+  const riders = useQuery(trpc.riders.forProduction.queryOptions({ productionId }))
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: trpc.riders.forProduction.queryKey({ productionId }) })
+  const upload = useMutation(trpc.riders.upload.mutationOptions({ onSuccess: refresh }))
+  const download = useMutation(trpc.riders.download.mutationOptions())
+  const remove = useMutation(trpc.riders.remove.mutationOptions({ onSuccess: refresh }))
+  const [engagementId, setEngagementId] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const edit = can('documents', 'edit')
+  const guest = me.data?.guest ?? false
+  const busy = upload.isPending || download.isPending || remove.isPending
+
+  return (
+    <section className="card wide subsection">
+      <h2>Riders</h2>
+      <p className="muted small">A performer's own list of what they need. Riders stay here and never go to Finance.</p>
+      {riders.isPending ? <p className="muted">Loading…</p> : null}
+      {riders.error ? <p className="error">{errorText(riders.error)}</p> : null}
+      {riders.data ? (
+        riders.data.length ? (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>For</th>
+                  <th>File</th>
+                  <th>Uploaded</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {riders.data.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <Link to={`/engagements/${r.engagementId}`}>{displayName(r)}</Link>
+                      <div className="muted small">{r.role}</div>
+                    </td>
+                    <td>
+                      {r.fileName}
+                      <div className="muted small">
+                        {r.hasFile ? fileSize(r.bytes) : 'File deleted after the retention period'}
+                      </div>
+                    </td>
+                    <td>{new Date(r.uploadedAt).toLocaleDateString()}</td>
+                    <td className="small">
+                      <div className="actions-cell">
+                        {r.hasFile && !guest ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setError(null)
+                              try {
+                                const f = await download.mutateAsync({ id: r.id })
+                                saveFile(f.fileName, f.mime, f.base64)
+                              } catch (e) {
+                                setError(errorText(e))
+                              }
+                            }}
+                          >
+                            Download
+                          </button>
+                        ) : null}
+                        {edit ? (
+                          <button
+                            type="button"
+                            className="danger"
+                            disabled={busy}
+                            onClick={async () => {
+                              if (!window.confirm(`Delete ${r.fileName}? The file is gone for good.`)) return
+                              setError(null)
+                              try {
+                                await remove.mutateAsync({ id: r.id })
+                              } catch (e) {
+                                setError(errorText(e))
+                              }
+                            }}
+                          >
+                            Delete
+                          </button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="muted">No riders yet.</p>
+        )
+      ) : null}
+      {edit && engagements.length ? (
+        <div className="subsection">
+          <div className="inline-form">
+            <label htmlFor="rider-for">Upload a rider for</label>
+            <select
+              id="rider-for"
+              value={engagementId}
+              onChange={(e) => setEngagementId(e.target.value)}
+              disabled={busy}
+            >
+              <option value="">Choose a person…</option>
+              {engagements.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {displayName(e)} ({e.role})
+                </option>
+              ))}
+            </select>
+            {engagementId ? (
+              <input
+                type="file"
+                accept={ACCEPT_ATTRIBUTE}
+                aria-label="Rider file"
+                disabled={busy}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (!file) return
+                  setError(null)
+                  if (file.size > MAX_FILE_BYTES) {
+                    setError(TOO_BIG)
+                    return
+                  }
+                  try {
+                    await upload.mutateAsync({ engagementId, fileName: file.name, base64: await fileToBase64(file) })
+                    setEngagementId('')
+                  } catch (err) {
+                    setError(errorText(err))
+                  }
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {error ? <p className="error">{error}</p> : null}
     </section>
   )
 }
