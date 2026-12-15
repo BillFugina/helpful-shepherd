@@ -59,7 +59,12 @@ export function SeasonPage() {
         <ProductionCard key={p.id} seasonId={season.id} production={p} />
       ))}
       {can('general', 'edit') ? (
-        <DeleteSeasonButton id={season.id} name={season.name} productions={productions.length} people={total} />
+        <DeleteSeasonButton
+          id={season.id}
+          name={season.name ?? 'this season'}
+          productions={productions.length}
+          people={total}
+        />
       ) : null}
     </section>
   )
